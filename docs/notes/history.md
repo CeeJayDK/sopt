@@ -3300,3 +3300,29 @@ the cut's sampled range is only a search aid).
   - Normal vs performance mode (uniforms constant, default values): +63% instructions in normal mode (sm50 262009 vs
     160781, sm30 179112 vs 109447); 1171 of 2515 sm50 entry points longer. The mode matters, the /O level does not.
   - Not compiled: 42 effects on sm30 (D3D9-only failures), 2 sm50 performance-mode compiles.
+
+## Reports 2026-11-02 to 2026-11-27 (OpBench / StageBench / TexBench 0.10.0, the owner's 0.11.0)
+Compared with the family's expected values and with earlier reports of the same card (rows off by > 20% and >= 0.75).
+- RTX 3070 Ti (desktop, driver 560.94): nvidia-ampere apart from iand 6.9 (family 0.0, cs and ps) and atomics 0.2 (family
+  ~2.5, cs only; sopt does not use them). Old driver; drift 14 / 18%. 23.1 TFLOPS; TexBench 149 s, 369 GTexels/s.
+- HD Graphics 4600 #4 (Gen7.5, 20.19.15.5171): = report #3 on all but 9 rows (dep noise); StageBench ps = the first ps
+  report exactly. Its CSVs say "family: intel-gen9", yet 0.10.0's lookup gives intel-gen7.5 (tested with MSVC): the
+  build it ran is unclear; the numbers are Gen7.5's. TexBench 255 s, 10.3 GTexels/s.
+- Quadro P600 (GP107, Pascal, 582.xx branch 32.0.15.8194): "family: none yet": the name rules have no Quadro P.
+  = GT 1030 #3 on all but 4 dep rows (fmascale 3.5 vs 0.9). 1.36 TFLOPS; TexBench 181 s, 44 GTexels/s.
+- RX 7900 GRE #2 (driver 32.0.32015.12012): rdna3, no differences; drift 18 / 33%. ishr 14.6 vs 7.4 in report #1 is the
+  changed base test (ixmul -> int), as on the RX 9070 XT. First GRE StageBench (ps 50.9 TFLOPS, vs 21.8: vs drift 76%).
+- RTX 5070 Ti (617.42): nvidia-blackwell, no differences; StageBench = the RTX 5070 apart from arraywrite (314 vs 201).
+  49.8 TFLOPS; TexBench 111 s, 763 GTexels/s.
+- RX 9070 XT #5 (32.0.32015.12012): amd-rdna4, no differences; drift 9%. First RDNA 4 StageBench (ps 51.0, vs 22.4 TFLOPS;
+  vs drift 96%). TexBench 103 s, 793 GTexels/s.
+- RTX 5080 #4 (621.14): = report "b" on every row; StageBench ps = the RTX 5070 Ti's. Lat drift 44%. TexBench 122 s,
+  774 GTexels/s, 951 GB/s.
+- RX 7800 XT (32.0.32015.16001, new card): rdna3, only the barrier tests differ (not used). StageBench ps = the RX 7900 GRE
+  apart from 4 rows. 39.8 TFLOPS; TexBench 136 s, 484 GTexels/s.
+- Owner's GTX 1660 (0.11.0, driver 621.14, two runs alike): in cs, radians / degrees 4.0 (was 0.5 on 617.42 in every
+  earlier report) and iadd 3.9 (was 0.2): the multiply is no longer folded into the fma, the integer add no longer
+  overlaps. StageBench ps already measured 4.0 / 4.0 on 617.42, so cs now behaves as ps; ps costs (what sopt uses for
+  pixel shaders) are unchanged. The RTX 5080 on 621.14 keeps 0.5 in cs: a Turing-only driver change. Not modelled.
+- Owner's UHD 630 (0.11.0, 101.2145): = reports #22 / #23 on every row; #24 (0.10.0, drift 4%) was the odd one (long ops
+  such as atan and matmul4 1.35x slower). vs: ilp1 6.3 (family 12.8). TexBench 219 s, 15.4 GTexels/s.
