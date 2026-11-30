@@ -3308,7 +3308,7 @@ Compared with the family's expected values and with earlier reports of the same 
 - HD Graphics 4600 #4 (Gen7.5, 20.19.15.5171): = report #3 on all but 9 rows (dep noise); StageBench ps = the first ps
   report exactly. Its CSVs say "family: intel-gen9", yet 0.10.0's lookup gives intel-gen7.5 (tested with MSVC): the
   build it ran is unclear; the numbers are Gen7.5's. TexBench 255 s, 10.3 GTexels/s.
-- Quadro P600 (GP107, Pascal, 582.xx branch 32.0.15.8194): "family: none yet": the name rules have no Quadro P.
+- Quadro P600 (GP107, Pascal, driver 581.94): "family: none yet": the name rules have no Quadro P.
   = GT 1030 #3 on all but 4 dep rows (fmascale 3.5 vs 0.9). 1.36 TFLOPS; TexBench 181 s, 44 GTexels/s.
 - RX 7900 GRE #2 (driver 32.0.32015.12012): rdna3, no differences; drift 18 / 33%. ishr 14.6 vs 7.4 in report #1 is the
   changed base test (ixmul -> int), as on the RX 9070 XT. First GRE StageBench (ps 50.9 TFLOPS, vs 21.8: vs drift 76%).
