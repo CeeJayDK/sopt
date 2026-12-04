@@ -352,6 +352,18 @@ const CostModel kSearch{"search",
    1, 1, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 8,
    4, 4, 1},
   1, true};
+// Experimental order (--order-model search-found, owner 2026-12-04): kSearch with weights moved by what the faster
+// forms of the 0.11.0 corpus run build (2282 unique pairs; times a form uses an op more than its original): div
+// 191 -> 8; rarely built ops later: round 2 / ceil 0 / trunc 0 -> 8, == 5 / != 9 -> 8, clamp 8 -> 8, sign 0 -> 12,
+// step 5 -> 12, exp 1 / log 0 / cos 0 -> 16, pow 2 -> 24. Mad 1115, mul 489, saturate 415, sub 320 stay cheapest.
+const CostModel kSearchFound{"search-found",
+  {0, 0, 1, 1, 1, 4, 4, 12, 8,
+   8, 8, 16, 16, 12, 16, 8, 8, 8, 8, 8, 4, 4, 4, 8, 4, 4, 12, 24,
+   4, 4, 4, 4, 8, 8, 4, 8, 8, 4, 1,
+   4, 12, 16, 16, 1, 1,
+   1, 1, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 8,
+   4, 4, 1},
+  1, true};
 // clang-format on
 
 }  // namespace
@@ -595,7 +607,7 @@ const CostModel* withoutAmdFolds(const CostModel* m) { return m == &kRdna3 ? &kR
 const CostModel* const kNamedModels[] = {&kRdna3, &kAmdRdna2, &kAmdRdna4, &kAmdGcn5, &kAmdGcn4, &kAmdTerascale2, &kNvidia,
                                          &kNvidiaMaxwell2, &kNvidiaMaxwell1, &kNvidiaFermi, &kNvidiaPascal, &kNvidiaTuring,
                                          &kNvidiaTuringRtx, &kNvidiaAmpere, &kNvidiaAda, &kNvidiaBlackwell, &kIntelXe2,
-                                         &kIntelGen12, &kIntelGen9, &kIntelGen75, &kIntelGen6, &kRdna3Rga, &kGeneric, &kSearch};
+                                         &kIntelGen12, &kIntelGen9, &kIntelGen75, &kIntelGen6, &kRdna3Rga, &kGeneric, &kSearch, &kSearchFound};
 
 const CostModel* costModelByName(std::string_view name) {
   if (name == "rdna3-search") return &kSearch;
