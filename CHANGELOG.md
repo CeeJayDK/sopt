@@ -5,6 +5,11 @@ builds (`## <version>` up to the next `## `) into the release notes, so add to t
 Write for players, not programmers: short, plain words, what changes for the user. Technical details go in
 docs/notes/history.md.
 
+## 0.11.1
+
+### SweetOpt
+- **No more silent stops:** if SweetOpt stops with an error, the menu now says so instead of just going back.
+
 ## 0.11.0
 
 ### SweetOpt

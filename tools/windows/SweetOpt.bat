@@ -253,6 +253,8 @@ if "%ONEVERSION%"=="yes" set "EASY=%EASY% --one-version"
 if "%ALLPLAT%"=="yes" set "EASY=%EASY% --all-platforms"
 cls
 "%~dp0bin\sopt-fx.exe" %INC% -o "%~dp0sopt-out" --time %SECONDS% --cost-model %MODEL% %FACTS% %EASY% "%WHAT%"
+set "RC=%errorlevel%"
+if not "%RC%"=="0" echo   %E%[91msopt-fx stopped with an error (code %RC%).%E%[0m If no reason is shown above, please report it with your shader: https://github.com/CeeJayDK/sopt/issues
 echo.
 if exist "sopt-out\sopt-report.md" echo   %E%[92mDone.%E%[0m The results are in the sopt-out folder: press 7 in the menu to open them.
 <nul set /p "=%BEL%"
@@ -268,6 +270,8 @@ set "INC="
 if not "%SHADERS%"=="" set INC=-I "%SHADERS%"
 cls
 "%~dp0bin\sopt-fx.exe" %INC% -o "%~dp0sopt-out" --list "%WHAT%"
+set "RC=%errorlevel%"
+if not "%RC%"=="0" echo   %E%[91msopt-fx stopped with an error (code %RC%).%E%[0m If no reason is shown above, please report it with your shader: https://github.com/CeeJayDK/sopt/issues
 echo.
 pause
 exit /b
