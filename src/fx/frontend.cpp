@@ -370,6 +370,7 @@ std::unique_ptr<Effect> loadEffect(const fs::path& path, const LoadOptions& opt,
   fx->glsl = opt.glsl;
   fx->hlslFetchNames.insert(parser.sopt_hlsl_fetch_names.begin(), parser.sopt_hlsl_fetch_names.end());
   fx->templateSpans = parser.sopt_template_spans;
+  fx->hlslArrays = parser.sopt_hlsl_array_dims;
   fx->hlslBuffers.insert(parser.sopt_hlsl_buffer_names.begin(), parser.sopt_hlsl_buffer_names.end());
   for (const auto& [name, m] : pp.sopt_macros()) {
     if (!m.is_function_like) {
@@ -569,6 +570,8 @@ size_t closeOf(const std::string& t, size_t open) {
 // Plain HLSL resources whose elements are read as Name[index] (set while extracting from an
 // HLSL effect, see Extractor): such reads are fetches too.
 thread_local const std::set<std::string>* tlBracketFetches = nullptr;
+// Plain HLSL resource arrays and their brackets: Name[i].Sample(...) / Name[i][index] are fetches of an element.
+thread_local const std::map<std::string, unsigned>* tlArrayFetches = nullptr;
 // GLSL texture lookups (texture(s, uv), texelFetch(...), ...): set while extracting from GLSL.
 thread_local bool tlGlslFetches = false;
 // Function-like macros whose whole body is one texture fetch (getColor(uv) = tex2Dlod(...)): set while extracting.
@@ -579,7 +582,18 @@ size_t fetchOpen(const std::string& t, size_t i) {
     return std::string::npos;
   size_t j = i;
   while (j < t.size() && isIdent(t[j])) ++j;
-  if (tlMacroFetches && tlMacroFetches->count(t.substr(i, j - i))) {
+  const std::string name = t.substr(i, j - i);
+  const auto array = tlArrayFetches ? tlArrayFetches->find(name) : std::map<std::string, unsigned>::const_iterator();
+  if (tlArrayFetches && array != tlArrayFetches->end())
+    for (unsigned d = 0; d < array->second; ++d) {  // the element index stays in the fetch's text
+      while (j < t.size() && (t[j] == ' ' || t[j] == '\t')) ++j;
+      if (j >= t.size() || t[j] != '[') return std::string::npos;
+      for (int depth = 0; j < t.size(); ++j)
+        if (t[j] == '[') ++depth;
+        else if (t[j] == ']' && --depth == 0) break;
+      if (j++ >= t.size()) return std::string::npos;
+    }
+  if (tlMacroFetches && tlMacroFetches->count(name)) {
     size_t k = j;
     while (k < t.size() && (t[k] == ' ' || t[k] == '\t')) ++k;
     return k < t.size() && t[k] == '(' ? k : std::string::npos;
@@ -597,7 +611,7 @@ size_t fetchOpen(const std::string& t, size_t i) {
       return k < t.size() && t[k] == '(' ? k : std::string::npos;
     }
   }
-  if (!fx && tlBracketFetches && tlBracketFetches->count(t.substr(i, j - i))) {
+  if (!fx && tlBracketFetches && tlBracketFetches->count(name)) {
     size_t k = j;
     while (k < t.size() && (t[k] == ' ' || t[k] == '\t')) ++k;
     if (k < t.size() && t[k] == '[') return k;
@@ -1178,6 +1192,7 @@ class Extractor {
  public:
   ~Extractor() {
     tlBracketFetches = nullptr;
+    tlArrayFetches = nullptr;
     tlGlslFetches = false;
     tlMacroFetches = nullptr;
   }
@@ -1203,6 +1218,7 @@ class Extractor {
   }
   Extractor(const Effect& fx, const RegionOptions& opt) : fx_(fx), cg_(*fx.cg), opt_(opt) {
     tlBracketFetches = fx.hlsl ? &fx.hlslFetchNames : nullptr;
+    tlArrayFetches = fx.hlsl ? &fx.hlslArrays : nullptr;
     tlGlslFetches = fx.glsl;
     // A fixed macro that is one fetch (owner, 2026-10-26: getColor, GetLod, getColorSampler ...) reads as a fetch: the
     // input keeps the macro call (so one defined inside #if needs no guard). Also one that is such a macro

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "effect_symbol_table.hpp"
+#include <map>
 #include <set>
 
 namespace reshadefx
@@ -55,6 +56,8 @@ namespace reshadefx
 		/// elements are read as Name[index] (textures, buffers, RW textures and typed RW buffers), and of those the
 		/// buffers (filled while parsing).
 		std::vector<std::string> sopt_hlsl_fetch_names;
+		/// sopt (HLSL): resource arrays (bindless) and their number of brackets: Name[i].Sample(...) is one fetch
+		std::map<std::string, unsigned int> sopt_hlsl_array_dims;
 		std::vector<std::string> sopt_hlsl_buffer_names;
 
 		/// <summary>
@@ -137,7 +140,9 @@ namespace reshadefx
 			char kind = 't';         // 't' texture / buffer, 'u' RW texture / buffer, 'g' struct buffer, 'b' byte address buffer
 			char base = 'f';         // element base type: 'f', 'i', 'u' (0 for a struct)
 			bool buffer = false;
+			unsigned int array_dims = 0; // Name[] / Name[N] (bindless): every element reads the one stand-in
 		};
+		bool sopt_skip_brackets(unsigned int *count = nullptr);
 		bool sopt_argument_texts(char close, std::vector<std::string> &args);
 		std::string sopt_expression_text();
 		bool sopt_hlsl_resource_access(const sopt_resource &res, const location &loc, expression &exp);

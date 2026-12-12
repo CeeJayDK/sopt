@@ -1608,6 +1608,14 @@ TEST(fx_hlsl_glsl_extras) {
   for (uint32_t line : {16u, 17u, 18u}) CHECK(regionOn(tp, line) != nullptr);
   CHECK(regionOn(tp, 9) == nullptr);
   if (const fx::Region* b = regionOn(tp, 17)) CHECK(toString(b->prog.target, b->prog.inputs) == "c.xyz * c.xyz * 0.5");
+  // Bindless resource arrays: each element's read is its own input, written with its index.
+  const auto bl = regionsOf("sopt_bindless.hlsl", false);
+  CHECK(regionOn(bl, 9) != nullptr);
+  if (const fx::Region* r = regionOn(bl, 9)) {
+    const std::string t = toString(r->prog.target, r->prog.inputs);
+    CHECK(t.find("gBindless[id].Sample(gSamplers[0], uv)") != std::string::npos);
+    CHECK(t.find("gBindless[id + 1].Sample(gSamplers[0], uv)") != std::string::npos);
+  }
   const auto obs = regionsOf("sopt_obs.hlsl", false);
   CHECK(regionOn(obs, 15) != nullptr);  // OBS Studio: brace initializers, -NEG(-1)
   const fx::Region* inv = regionOn(obs, 17);  // a likely range from the name: an inverse size

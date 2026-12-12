@@ -3523,13 +3523,14 @@ bool reshadefx::parser::sopt_hlsl_declaration(bool &handled, bool &parse_success
 		return true;
 	}
 
-	// SamplerState / SamplerComparisonState Name [: register(sN)] [{ ... }];: not needed (the implicit
+	// SamplerState / SamplerComparisonState / RaytracingAccelerationStructure Name (or an array of them) [: register(sN)] [{ ... }];: not needed (the implicit
 	// sampler of each texture is used), skipped
-	if ((peek(tokenid::reserved) || peek(tokenid::identifier)) && (word == "SamplerState" || word == "SamplerComparisonState")) // the second is no ReShade FX word
+	if ((peek(tokenid::reserved) || peek(tokenid::identifier)) && (word == "SamplerState" || word == "SamplerComparisonState" ||
+		word == "RaytracingAccelerationStructure")) // the last two are no ReShade FX words; a scene is only used by ray tracing calls
 	{
 		handled = true;
 		consume();
-		if (!expect(tokenid::identifier))
+		if (!expect(tokenid::identifier) || !sopt_skip_brackets())
 			return parse_success = false, true;
 		if (accept(':') && !((accept(tokenid::identifier) || expect(tokenid::reserved)) && sopt_skip_parens()))
 			return parse_success = false, true;
@@ -3550,7 +3551,8 @@ bool reshadefx::parser::sopt_hlsl_declaration(bool &handled, bool &parse_success
 	//     type; ByteAddressBuffer / RWByteAddressBuffer: a static uint4 __sopt_buf_Name (enough to parse; their
 	//     reads and writes end regions).
 	static const char *const resource_words[] = {
-		"Texture1D", "Texture2D", "Texture3D", "TextureCube", "Texture2DArray", "Buffer", "StructuredBuffer",
+		"Texture1D", "Texture2D", "Texture3D", "TextureCube", "Texture2DArray", "Texture1DArray", "TextureCubeArray",
+		"Texture2DMS", "Texture2DMSArray", "Buffer", "StructuredBuffer",
 		"RWTexture1D", "RWTexture2D", "RWTexture3D", "RWTexture2DArray", "RWBuffer", "RWStructuredBuffer",
 		"AppendStructuredBuffer", "ConsumeStructuredBuffer", "ByteAddressBuffer", "RWByteAddressBuffer" };
 	bool resource_word = false;
@@ -3587,11 +3589,9 @@ bool reshadefx::parser::sopt_hlsl_declaration(bool &handled, bool &parse_success
 			return parse_success = false, true;
 		const std::string name = _token.literal_as_string;
 		const location name_location = _token.location;
-		if (peek('['))
-		{
-			error(_token_next.location, 3000, "sopt: arrays of resources are not supported");
+		unsigned int array_dims = 0;
+		if (!sopt_skip_brackets(&array_dims))
 			return parse_success = false, true;
-		}
 		if (accept(':') && !((accept(tokenid::identifier) || expect(tokenid::reserved)) && sopt_skip_parens()))
 			return parse_success = false, true;
 		if (!expect(';'))
@@ -3621,6 +3621,9 @@ bool reshadefx::parser::sopt_hlsl_declaration(bool &handled, bool &parse_success
 		res.rows = rows;
 		res.buffer = buffer;
 		res.base = base;
+		res.array_dims = array_dims;
+		if (array_dims != 0)
+			sopt_hlsl_array_dims[name] = array_dims;
 		const std::string d = std::to_string(dimension);
 		std::string text;
 		if (byte_address || base == 0 || word == "AppendStructuredBuffer" || word == "ConsumeStructuredBuffer")
@@ -3655,6 +3658,24 @@ bool reshadefx::parser::sopt_hlsl_declaration(bool &handled, bool &parse_success
 			sopt_hlsl_buffer_names.push_back(name);
 		parse_success = sopt_parse_text(text, name_location, nullptr);
 		return true;
+	}
+	return true;
+}
+
+// sopt: skips array brackets after a declared name ([], [N], [N][M]), counting them.
+bool reshadefx::parser::sopt_skip_brackets(unsigned int *count)
+{
+	while (accept('['))
+	{
+		for (int depth = 1; !peek(tokenid::end_of_file); consume())
+			if (peek('['))
+				++depth;
+			else if (peek(']') && --depth == 0)
+				break;
+		if (!expect(']'))
+			return false;
+		if (count != nullptr)
+			++*count;
 	}
 	return true;
 }
@@ -3741,6 +3762,21 @@ bool reshadefx::parser::sopt_hlsl_resource_access(const sopt_resource &res, cons
 		return "tex" + d + "Dfetch(" + (res.kind == 't' ? sampler : res.name) + ", " + icoord + "((" + index + ')' +
 			coord + "))" + widened;
 	};
+
+	for (unsigned int i = 0; i < res.array_dims; ++i)
+	{
+		std::vector<std::string> element;
+		if (!peek('[') || !sopt_argument_texts(']', element))
+		{
+			error(loc, 3000, "sopt: an element of resource array '" + res.name + "' used other than by a method or index");
+			return false;
+		}
+	}
+	if (res.array_dims != 0 && !peek('.') && !peek('['))
+	{
+		error(loc, 3000, "sopt: an element of resource array '" + res.name + "' used as a value");
+		return false;
+	}
 
 	std::string text;
 	if (peek('['))
