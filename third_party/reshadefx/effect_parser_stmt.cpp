@@ -80,6 +80,10 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 			return false;
 	}
 
+	// sopt: HLSL 2021 templates (template<typename T> T sqr(T a) { ... })
+	if (sopt_hlsl && peek(tokenid::reserved) && _token_next.literal_as_string == "template")
+		return parse_success = sopt_template_declaration(), true;
+
 	// sopt: HLSL "typedef T name;" at file scope (FidelityFX, Jolt): name reads as T from here on
 	if (sopt_hlsl && peek(tokenid::reserved) && _token_next.literal_as_string == "typedef")
 	{
@@ -1435,6 +1439,180 @@ bool reshadefx::parser::sopt_struct_member(const std::string &struct_name, bool 
 	}
 	_sopt_deferred.push_back({ qualified + "::", std::move(text), is_static ? std::string() : qualified, loc });
 	return true;
+}
+
+// sopt: a template declaration ('template' is next). A function's text is kept and defined here for each type list
+// in sopt_template_instances; template structs are skipped (an error where one is used).
+bool reshadefx::parser::sopt_template_declaration()
+{
+	consume();
+	if (!expect('<'))
+		return false;
+	std::vector<std::string> params;
+	while (!peek('>') && !peek(tokenid::end_of_file))
+	{
+		consume(); // typename / class
+		if (!expect(tokenid::identifier))
+			return false;
+		params.push_back(_token.literal_as_string);
+		if (!accept(','))
+			break;
+	}
+	if (!expect('>'))
+		return false;
+
+	const std::string &src = _lexer->input_string();
+	const size_t start = _token_next.offset;
+	const location loc = _token_next.location;
+	const auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+	const auto skip_to = [&](size_t end) {
+		while (!peek(tokenid::end_of_file) && _token_next.offset < end)
+			consume();
+	};
+	const auto matching = [&](size_t p, char open, char close) {
+		for (int depth = 0; p < src.size(); ++p)
+		{
+			depth += src[p] == open ? 1 : src[p] == close ? -1 : 0;
+			if (depth == 0)
+				return p;
+		}
+		return src.size();
+	};
+	if (peek(tokenid::struct_))
+	{
+		const size_t end = std::min(src.find(';', matching(src.find('{', start), '{', '}')), src.size() - 1) + 1;
+		skip_to(end);
+		return true;
+	}
+	const size_t open = src.find('(', start);
+	const size_t close = matching(open, '(', ')');
+	size_t end = close + 1;
+	while (end < src.size() && std::isspace(static_cast<unsigned char>(src[end])))
+		++end;
+	if (open == std::string::npos || close >= src.size())
+		return error(loc, 3000, "sopt: unexpected template"), false;
+	end = end < src.size() && src[end] == '{' ? matching(end, '{', '}') + 1 : std::min(src.find(';', end), src.size() - 1) + 1;
+	skip_to(end);
+
+	sopt_template t;
+	t.params = params;
+	t.text = src.substr(start, end - start);
+	t.loc = loc;
+	sopt_template_spans.emplace_back(loc.source, loc.line, loc.line + static_cast<uint32_t>(std::count(t.text.begin(), t.text.end(), '\n')));
+	size_t name_end = open;
+	while (name_end > start && std::isspace(static_cast<unsigned char>(src[name_end - 1])))
+		--name_end;
+	size_t name_begin = name_end;
+	while (name_begin > start && ident(src[name_begin - 1]))
+		--name_begin;
+	const std::string name = src.substr(name_begin, name_end - name_begin);
+	// Each parameter's type word (after in / out / inout / const / uniform): a template parameter deduces from it
+	for (size_t p = open + 1; p < close;)
+	{
+		size_t e = p;
+		for (int depth = 0; e < close && !(depth == 0 && src[e] == ','); ++e)
+			depth += src[e] == '(' || src[e] == '<' ? 1 : src[e] == ')' || src[e] == '>' ? -1 : 0;
+		std::string type_word;
+		for (size_t w = p; w < e;)
+		{
+			while (w < e && !ident(src[w]))
+				++w;
+			size_t we = w;
+			while (we < e && ident(src[we]))
+				++we;
+			const std::string word = src.substr(w, we - w);
+			w = we;
+			if (word.empty() || word == "in" || word == "out" || word == "inout" || word == "const" || word == "uniform")
+				continue;
+			type_word = word;
+			break;
+		}
+		if (!type_word.empty())
+			t.param_types.push_back(type_word);
+		p = e + 1;
+	}
+
+	// The instances asked for: the text with each template parameter replaced by its type
+	bool ok = true;
+	for (const std::string &inst : sopt_template_instances)
+	{
+		if (inst.compare(0, name.size() + 1, name + '|') != 0)
+			continue;
+		std::vector<std::pair<std::string, std::string>> binding;
+		for (size_t p = name.size() + 1; p < inst.size();)
+		{
+			const size_t eq = inst.find('=', p), bar = std::min(inst.find('|', p), inst.size());
+			binding.emplace_back(inst.substr(p, eq - p), inst.substr(eq + 1, bar - eq - 1));
+			p = bar + 1;
+		}
+		if (binding.size() != params.size())
+			continue;
+		bool same = true;
+		for (size_t i = 0; i < params.size(); ++i)
+			same = same && binding[i].first == params[i];
+		if (!same)
+			continue;
+		std::string text;
+		for (size_t p = 0; p < t.text.size();)
+		{
+			if (ident(t.text[p]) && (p == 0 || !ident(t.text[p - 1])))
+			{
+				size_t e = p;
+				while (e < t.text.size() && ident(t.text[e]))
+					++e;
+				const std::string word = t.text.substr(p, e - p);
+				const auto b = std::find_if(binding.begin(), binding.end(), [&word](const auto &x) { return x.first == word; });
+				text += b != binding.end() ? b->second : word;
+				p = e;
+			}
+			else
+				text += t.text[p++];
+		}
+		ok = sopt_parse_text(text, loc, nullptr) && ok;
+	}
+	_sopt_templates[name].push_back(std::move(t));
+	return ok;
+}
+
+// sopt: a call nothing matched: when a template of that name deduces its parameters from the arguments, the instance
+// is noted in sopt_template_needed (the file is read again with it). Returns whether one was noted.
+bool reshadefx::parser::sopt_template_request(const std::string &identifier, const std::vector<expression> &arguments)
+{
+	const size_t colon = identifier.rfind("::");
+	const auto it = _sopt_templates.find(colon == std::string::npos ? identifier : identifier.substr(colon + 2));
+	if (it == _sopt_templates.end())
+		return false;
+	bool noted = false;
+	for (const sopt_template &t : it->second)
+	{
+		if (t.param_types.size() != arguments.size())
+			continue;
+		std::string key = it->first;
+		bool complete = true;
+		for (const std::string &p : t.params)
+		{
+			std::string type_text;
+			for (size_t i = 0; i < arguments.size() && type_text.empty(); ++i)
+			{
+				if (t.param_types[i] != p)
+					continue;
+				reshadefx::type a = arguments[i].type;
+				a.qualifiers = 0;
+				if (a.is_struct() && !a.is_array())
+				{
+					if (const auto s = _sopt_struct_names.find(a.struct_definition); s != _sopt_struct_names.end())
+						type_text = s->second;
+				}
+				else if (a.is_numeric() && !a.is_array())
+					type_text = a.description();
+			}
+			complete = complete && !type_text.empty();
+			key += '|' + p + '=' + type_text;
+		}
+		if (complete && !sopt_template_instances.count(key))
+			noted = sopt_template_needed.insert(key).second || noted;
+	}
+	return noted;
 }
 
 // sopt: parses text in the namespace scope (below the current one), as functions of this_struct when not empty.
@@ -3347,7 +3525,7 @@ bool reshadefx::parser::sopt_hlsl_declaration(bool &handled, bool &parse_success
 
 	// SamplerState / SamplerComparisonState Name [: register(sN)] [{ ... }];: not needed (the implicit
 	// sampler of each texture is used), skipped
-	if (peek(tokenid::reserved) && (word == "SamplerState" || word == "SamplerComparisonState"))
+	if ((peek(tokenid::reserved) || peek(tokenid::identifier)) && (word == "SamplerState" || word == "SamplerComparisonState")) // the second is no ReShade FX word
 	{
 		handled = true;
 		consume();

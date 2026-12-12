@@ -336,19 +336,30 @@ std::unique_ptr<Effect> loadEffect(const fs::path& path, const LoadOptions& opt,
   }
   auto fx = std::make_unique<Effect>();
   fx->path = path;
-  fx->cg = std::make_unique<Codegen>();
-  reshadefx::parser parser;
-  parser.sopt_named_expressions = opt.bufferSymbolic && opt.namedExpressions;
-  parser.sopt_hlsl = opt.hlsl && !opt.glsl;
-  parser.sopt_glsl = opt.glsl;
-  parser.sopt_hlsl_entry = opt.entry;
   const std::string source = opt.glsl ? glslMoveCallers(pp.output()) : pp.output();
-  if (parser.sopt_hlsl && opt.entry == "main" && !std::regex_search(source, std::regex(R"(\bmain\s*\()")))
-    parser.sopt_hlsl_entries = hlslEntries(source);
-  if (!parser.parse(source, fx->cg.get())) {
-    errors = pp.errors() + parser.errors();
-    return nullptr;
+  // HLSL template functions: each parse notes the instances its calls need; the file is read again with them (an
+  // instance may call another template, so a few rounds).
+  std::set<std::string> instances;
+  std::unique_ptr<reshadefx::parser> last;
+  for (int round = 0;; ++round) {
+    fx->cg = std::make_unique<Codegen>();
+    last = std::make_unique<reshadefx::parser>();
+    reshadefx::parser& parser = *last;
+    parser.sopt_named_expressions = opt.bufferSymbolic && opt.namedExpressions;
+    parser.sopt_hlsl = opt.hlsl && !opt.glsl;
+    parser.sopt_glsl = opt.glsl;
+    parser.sopt_hlsl_entry = opt.entry;
+    parser.sopt_template_instances = instances;
+    if (parser.sopt_hlsl && opt.entry == "main" && !std::regex_search(source, std::regex(R"(\bmain\s*\()")))
+      parser.sopt_hlsl_entries = hlslEntries(source);
+    if (parser.parse(source, fx->cg.get())) break;
+    if (parser.sopt_template_needed.empty() || round == 8) {
+      errors = pp.errors() + parser.errors();
+      return nullptr;
+    }
+    instances.insert(parser.sopt_template_needed.begin(), parser.sopt_template_needed.end());
   }
+  const reshadefx::parser& parser = *last;
   mapLines(source, fx->ppLines);
   for (const auto& [k, v] : pp.used_macro_definitions()) fx->userMacros[k] = v;
   fx->symbolic = opt.symbolic;
@@ -358,6 +369,7 @@ std::unique_ptr<Effect> loadEffect(const fs::path& path, const LoadOptions& opt,
   fx->hlsl = opt.hlsl || opt.glsl;
   fx->glsl = opt.glsl;
   fx->hlslFetchNames.insert(parser.sopt_hlsl_fetch_names.begin(), parser.sopt_hlsl_fetch_names.end());
+  fx->templateSpans = parser.sopt_template_spans;
   fx->hlslBuffers.insert(parser.sopt_hlsl_buffer_names.begin(), parser.sopt_hlsl_buffer_names.end());
   for (const auto& [name, m] : pp.sopt_macros()) {
     if (!m.is_function_like) {
@@ -5558,6 +5570,15 @@ std::vector<Region> extractRegions(const Effect& fx, const Effect* alt, const Re
                       ", dividend " + (d.compileTime ? "compile-time" : d.proven ? "proven" : "unknown"),
                   d.file, d.line);
   std::vector<Region> regions = Extractor(fx, opt).run(skipped);
+  // A template function's text serves every instance: a variant checked for one type may be wrong for another.
+  std::erase_if(regions, [&](const Region& r) {
+    for (const auto& [file, a, b] : fx.templateSpans)
+      if (file == r.file && r.line <= b && r.lastLine >= a) {
+        skipped.add("inside a template", r.file, r.line);
+        return true;
+      }
+    return false;
+  });
   if (!alt) return regions;
   SkipCount ignored;
   const std::vector<Region> other = Extractor(*alt, opt).run(ignored);

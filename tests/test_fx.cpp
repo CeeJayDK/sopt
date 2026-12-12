@@ -1602,6 +1602,12 @@ TEST(fx_hlsl_glsl_extras) {
   // HLSL 2021 structs with functions (WickedEngine's SH_Lite.hlsli): a method that only reads its object is a pure call
   // (sh.Scaled(2.0) an input like a texture read), one that writes it (Add) takes it inout.
   CHECK(regionOn(regionsOf("sopt_structs.hlsl", false), 40) != nullptr);
+  // HLSL 2021 template functions: an instance per argument type (sqr(c.rgb) a float3, not the float one truncating);
+  // no variants inside a template's text (it serves every instance).
+  const auto tp = regionsOf("sopt_templates.hlsl", false);
+  for (uint32_t line : {16u, 17u, 18u}) CHECK(regionOn(tp, line) != nullptr);
+  CHECK(regionOn(tp, 9) == nullptr);
+  if (const fx::Region* b = regionOn(tp, 17)) CHECK(toString(b->prog.target, b->prog.inputs) == "c.xyz * c.xyz * 0.5");
   const auto obs = regionsOf("sopt_obs.hlsl", false);
   CHECK(regionOn(obs, 15) != nullptr);  // OBS Studio: brace initializers, -NEG(-1)
   const fx::Region* inv = regionOn(obs, 17);  // a likely range from the name: an inverse size

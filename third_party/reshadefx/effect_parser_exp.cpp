@@ -324,6 +324,13 @@ bool reshadefx::parser::sopt_emit_call(const reshadefx::location &location, cons
 	// Try to resolve the call by searching through both function symbols and intrinsics
 	bool undeclared = !symbol.id, ambiguous = false;
 
+	// sopt: a template's instance for exactly these argument types (overload matching would truncate a float3 to
+	// an existing float instance)
+	if (sopt_hlsl && sopt_template_request(identifier, arguments))
+	{
+		error(location, 3004, "sopt: template '" + identifier + "' needs an instance (read again)");
+		return false;
+	}
 	if (!resolve_function_call(identifier, arguments, symbol.scope, symbol, ambiguous))
 	{
 		if (undeclared)

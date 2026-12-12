@@ -46,6 +46,11 @@ namespace reshadefx
 		std::string sopt_hlsl_entry = "main";
 		/// sopt: more HLSL entry points (plain HLSL without a main: found by signature)
 		std::set<std::string> sopt_hlsl_entries;
+		/// sopt: HLSL template function instances to define after their template ("name|T=float3|U=int"), and the
+		/// ones a call needed that were missing (the caller parses the file again with them).
+		std::set<std::string> sopt_template_instances, sopt_template_needed;
+		/// sopt: where template functions are (source, first and last line): their text serves every instance
+		std::vector<std::tuple<std::string, uint32_t, uint32_t>> sopt_template_spans;
 		/// sopt (HLSL mode): the entry point is a compute shader when it has a [numthreads] attribute. Resources whose
 		/// elements are read as Name[index] (textures, buffers, RW textures and typed RW buffers), and of those the
 		/// buffers (filled while parsing).
@@ -155,7 +160,12 @@ namespace reshadefx
 		std::unordered_map<uint32_t, std::string> _sopt_struct_names;  // struct id -> qualified name ("::SH::L1")
 		std::string _sopt_this_struct;  // the struct whose method is being parsed
 		unsigned int _sopt_temp_count = 0;
-		bool _sopt_this_written = false;  // a store to __sopt_this was emitted (the method changes its object)
+		bool _sopt_this_written = false;
+		// HLSL template functions by name: their text, template parameters and each function parameter's type text
+		struct sopt_template { std::vector<std::string> params, param_types; std::string text; location loc; };
+		std::unordered_map<std::string, std::vector<sopt_template>> _sopt_templates;
+		bool sopt_template_declaration();
+		bool sopt_template_request(const std::string &identifier, const std::vector<expression> &arguments);  // a store to __sopt_this was emitted (the method changes its object)
 		void sopt_store(const expression &chain, uint32_t value);
 		bool sopt_struct_member(const std::string &struct_name, bool &handled);
 		bool sopt_run_deferred();
