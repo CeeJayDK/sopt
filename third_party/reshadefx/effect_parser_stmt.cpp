@@ -3451,8 +3451,9 @@ static const std::pair<const char *, const char *> sopt_barriers[] = {
 	{ "DeviceMemoryBarrier", "memoryBarrier()" }, { "AllMemoryBarrier", "memoryBarrier()" } };
 
 // sopt: HLSL intrinsics ReShade FX lacks (owner, 2026-10-10; tools/reshade/INTRINSICS.md): fmod is FX's float %,
-// isfinite a compare against the largest float (false for inf and NaN).
-static const char *const sopt_hlsl_extras[] = { "fmod", "isfinite" };
+// isfinite a compare against the largest float (false for inf and NaN). HLSL 2021's select(c, a, b) is c ? a : b
+// per component (the conditional operator on vectors, 2026-12-12).
+static const char *const sopt_hlsl_extras[] = { "fmod", "isfinite", "select" };
 
 bool reshadefx::parser::sopt_hlsl_intrinsic_name(const std::string &name)
 {
@@ -3478,6 +3479,8 @@ bool reshadefx::parser::sopt_hlsl_intrinsic(const std::string &name, const locat
 		return sopt_parse_text("((" + args[0] + ") % (" + args[1] + "))", loc, &exp);
 	if (name == "isfinite" && args.size() == 1)
 		return sopt_parse_text("(abs(" + args[0] + ") <= 3.402823466e+38)", loc, &exp);
+	if (name == "select" && args.size() == 3)
+		return sopt_parse_text("((" + args[0] + ") ? (" + args[1] + ") : (" + args[2] + "))", loc, &exp);
 	return sopt_hlsl_interlocked(name, args, loc, exp);
 }
 

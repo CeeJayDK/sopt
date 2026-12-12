@@ -1,4 +1,4 @@
-// Plain HLSL for test_fx: intrinsics ReShade FX lacks (fmod, isfinite) load and fmod is a region.
+// Plain HLSL for test_fx: intrinsics ReShade FX lacks (fmod, isfinite, select) load and fmod is a region.
 cbuffer Params : register(b0)
 {
     float gScale;
@@ -12,5 +12,6 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target
     float4 c = gColor.Sample(gLinear, uv);
     float w = fmod(c.r * gScale + uv.x, gPeriod + 0.5);
     float k = isfinite(c.g) ? c.g : 0.0;
-    return float4(w, k, c.b, 1.0);
+    float3 s = select(c.rgb > 0.5, c.rgb * gScale + 1.0, c.rgb);
+    return float4(w + s.x, k + s.y, s.z, 1.0);
 }

@@ -1595,6 +1595,7 @@ TEST(fx_hlsl_glsl_extras) {
   };
   const auto h = regionsOf("sopt_extras.hlsl", false);
   CHECK(regionOn(h, 13) != nullptr);  // fmod
+  CHECK(regionOn(h, 15) != nullptr);  // select (HLSL 2021)
   const auto obs = regionsOf("sopt_obs.hlsl", false);
   CHECK(regionOn(obs, 15) != nullptr);  // OBS Studio: brace initializers, -NEG(-1)
   const fx::Region* inv = regionOn(obs, 17);  // a likely range from the name: an inverse size
