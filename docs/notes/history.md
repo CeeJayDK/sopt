@@ -3326,3 +3326,7 @@ Compared with the family's expected values and with earlier reports of the same 
   pixel shaders) are unchanged. The RTX 5080 on 621.14 keeps 0.5 in cs: a Turing-only driver change. Not modelled.
 - Owner's UHD 630 (0.11.0, 101.2145): = reports #22 / #23 on every row; #24 (0.10.0, drift 4%) was the odd one (long ops
   such as atan and matmul4 1.35x slower). vs: ilp1 6.3 (family 12.8). TexBench 219 s, 15.4 GTexels/s.
+- Enumeration order --order-model search-found (2026-12-13), same machine, both orders side by side, 3 s per region:
+  package 25 (BX-Shade): verification 4767 -> 4910 s (+3%), stage-2 rejections 7771 -> 2971, accepted 221 -> 248.
+  Package 18 (RSRetroArch, 1278 regions, 3 jobs each): regions written 357 -> 361, cost saved 7693 -> 7701,
+  verification 19311 -> 19538 s (+1%). The CI runs' +42% verification on package 18 was runner noise.
