@@ -230,6 +230,8 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 				return false;
 		}
 
+		const size_t sopt_start = _token_next.offset;
+		const location sopt_loc = _token_next.location;
 		if (type type = {}; parse_type(type)) // Type found, this can be either a variable or a function declaration
 		{
 			// sopt: GLSL arrays as a return type (vec4[2] f(...))
@@ -238,6 +240,9 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 			parse_success = expect(tokenid::identifier);
 			if (!parse_success)
 				return true;
+			// sopt: an HLSL struct function defined outside the struct (L1 L1::Packed::Unpack() { ... })
+			if (sopt_hlsl && peek(tokenid::colon_colon))
+				return parse_success = sopt_out_of_line(sopt_start, sopt_loc), true;
 
 			if (peek('('))
 			{
@@ -1157,8 +1162,39 @@ bool reshadefx::parser::parse_struct()
 
 	bool parse_success = true;
 
+	// sopt: depth of nested HLSL structs; their functions are parsed when the outermost one is complete
+	struct sopt_depth_scope
+	{
+		int &depth;
+		explicit sopt_depth_scope(int &d) : depth(d) { ++depth; }
+		~sopt_depth_scope() { --depth; }
+	} sopt_depth(_sopt_struct_depth);
+	// sopt: an HLSL struct's body reads in its own namespace (its static constants by their bare names)
+	struct sopt_namespace_scope
+	{
+		parser *p;
+		~sopt_namespace_scope() { if (p) p->leave_namespace(); }
+		void leave() { if (p) p->leave_namespace(), p = nullptr; }
+	} sopt_ns{ sopt_hlsl ? this : nullptr };
+	if (sopt_hlsl)
+		enter_namespace(info.name);
+
 	while (!peek('}')) // Empty structures are possible
 	{
+		// sopt: HLSL 2021 members that are not data (static constants, functions, nested structs)
+		if (sopt_hlsl)
+		{
+			bool handled = false;
+			if (!sopt_struct_member(info.name, handled))
+			{
+				consume_until('}');
+				accept(';');
+				return false;
+			}
+			if (handled)
+				continue;
+		}
+
 		member_type member;
 
 		if (!parse_type(member.type))
@@ -1288,6 +1324,8 @@ bool reshadefx::parser::parse_struct()
 		}
 	}
 
+	sopt_ns.leave();
+
 	// Empty structures are valid, but not usually intended, so emit a warning
 	if (info.member_list.empty())
 		warning(struct_location, 5001, "struct has no members");
@@ -1303,8 +1341,206 @@ bool reshadefx::parser::parse_struct()
 		error(struct_location, 3003, "redefinition of '" + info.name + '\'');
 		return false;
 	}
+	if (sopt_hlsl)
+		_sopt_struct_names[id] = current_scope().name + info.name;
 
-	return expect('}') && parse_success;
+	if (!expect('}'))
+		return false;
+	if (sopt_hlsl && _sopt_struct_depth == 1 && !sopt_run_deferred())
+		return false;
+	return parse_success;
+}
+
+// sopt: one member of an HLSL struct that is not data. handled = false: a data member (the caller parses it).
+bool reshadefx::parser::sopt_struct_member(const std::string &struct_name, bool &handled)
+{
+	const std::string &src = _lexer->input_string();
+	const size_t start = _token_next.offset;
+	const location loc = _token_next.location;
+	const auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+	// The body is read in the struct's namespace (parse_struct)
+	const std::string qualified = current_scope().name.substr(0, current_scope().name.size() - 2);
+	static_cast<void>(struct_name);
+
+	// A nested struct: parsed now, in the outer struct's namespace (its members may use the outer's constants)
+	if (accept(tokenid::struct_))
+	{
+		handled = true;
+		return parse_struct() && expect(';');
+	}
+
+	// A '(' before any of ";=[{" makes it a function
+	size_t q = start;
+	while (q < src.size() && std::strchr(";=[{(", src[q]) == nullptr)
+		++q;
+	const bool is_static = src.compare(start, 6, "static") == 0 && start + 6 < src.size() && !ident(src[start + 6]);
+	if (q >= src.size() || src[q] != '(')
+	{
+		if (!is_static)
+			return true;
+		// static const uint N = 4;: a global of the struct's namespace
+		handled = true;
+		bool ok = true;
+		return parse_top(ok) && ok;
+	}
+
+	handled = true;
+	size_t close = q;
+	for (int depth = 0; close < src.size(); ++close)
+	{
+		depth += src[close] == '(' ? 1 : src[close] == ')' ? -1 : 0;
+		if (depth == 0)
+			break;
+	}
+	size_t body = close + 1;
+	while (body < src.size() && std::isspace(static_cast<unsigned char>(src[body])))
+		++body;
+	size_t name_end = q;
+	while (name_end > start && std::isspace(static_cast<unsigned char>(src[name_end - 1])))
+		--name_end;
+	size_t name_begin = name_end;
+	while (name_begin > start && ident(src[name_begin - 1]))
+		--name_begin;
+	if (!is_static)
+		_sopt_methods[qualified].insert(src.substr(name_begin, name_end - name_begin));
+
+	size_t end = body;
+	const bool prototype = body >= src.size() || src[body] != '{';
+	if (prototype)
+		end = std::min(src.find(';', body), src.size() - 1) + 1;
+	else
+	{
+		for (int depth = 0; end < src.size(); ++end)
+		{
+			depth += src[end] == '{' ? 1 : src[end] == '}' ? -1 : 0;
+			if (depth == 0)
+				break;
+		}
+		++end;
+	}
+	while (!peek(tokenid::end_of_file) && _token_next.offset < end)
+		consume();
+	if (prototype) // defined later out of line (L1 L1::Packed::Unpack() { ... })
+		return true;
+
+	std::string text = src.substr(start, end - start);
+	if (is_static)
+		text.replace(0, 6, "      ");
+	else
+	{
+		const std::string params = src.substr(q + 1, close - q - 1);
+		const bool none = params.find_first_not_of(" \t\r\n") == std::string::npos || params == "void";
+		text.insert(q - start + 1, "\x02 " + qualified + " __sopt_this" + (none ? "" : ", "));
+		text.insert(name_begin - start, "\x01");
+	}
+	_sopt_deferred.push_back({ qualified + "::", std::move(text), is_static ? std::string() : qualified, loc });
+	return true;
+}
+
+// sopt: parses text in the namespace scope (below the current one), as functions of this_struct when not empty.
+bool reshadefx::parser::sopt_enter_scope_text(const std::string &scope, const std::string &text, const location &loc, const std::string &this_struct)
+{
+	const std::string base = current_scope().name;
+	if (scope.compare(0, base.size(), base) != 0)
+		return error(loc, 3000, "sopt: struct function outside its namespace"), false;
+	std::vector<std::string> parts;
+	for (size_t p = base.size(); p < scope.size();)
+	{
+		const size_t e = scope.find("::", p);
+		parts.push_back(scope.substr(p, e - p));
+		p = e + 2;
+	}
+	for (const std::string &n : parts)
+		enter_namespace(n);
+	const std::string saved = _sopt_this_struct;
+	_sopt_this_struct = this_struct;
+	// A method (text with \x01 before its name, \x02 for its object's qualifier): parsed first under another name
+	// with an 'in' object to see whether it writes to it. Only one that does takes it inout (region search stops at
+	// calls with out parameters).
+	const auto with = [&text](const std::string &name_prefix, const char *mode) {
+		std::string t = text;
+		if (const size_t p = t.find('\x01'); p != std::string::npos)
+			t.replace(p, 1, name_prefix);
+		if (const size_t p = t.find('\x02'); p != std::string::npos)
+			t.replace(p, 1, mode);
+		return t;
+	};
+	bool ok = true;
+	bool written = true;
+	if (!this_struct.empty())
+	{
+		_sopt_this_written = false;
+		ok = sopt_parse_text(with("__sopt_probe" + std::to_string(_sopt_temp_count++) + '_', ""), loc, nullptr);
+		written = _sopt_this_written;
+	}
+	ok = ok && sopt_parse_text(with("", written ? "inout" : ""), loc, nullptr);
+	_sopt_this_struct = saved;
+	for (size_t i = 0; i < parts.size(); ++i)
+		leave_namespace();
+	return ok;
+}
+
+bool reshadefx::parser::sopt_run_deferred()
+{
+	std::vector<sopt_deferred> items = std::move(_sopt_deferred);
+	_sopt_deferred.clear();
+	bool ok = true;
+	for (const sopt_deferred &d : items)
+		ok = sopt_enter_scope_text(d.scope, d.text, d.loc, d.this_struct) && ok;
+	return ok;
+}
+
+// sopt: "R S::T::f(...) { ... }" at file or namespace scope, a function of struct S::T declared in it. The name
+// token was just consumed.
+bool reshadefx::parser::sopt_out_of_line(size_t start, const location &loc)
+{
+	const std::string &src = _lexer->input_string();
+	const size_t name_begin = _token.offset;
+	std::vector<std::string> parts = { _token.literal_as_string };
+	while (accept(tokenid::colon_colon))
+	{
+		if (!expect(tokenid::identifier))
+			return false;
+		parts.push_back(_token.literal_as_string);
+	}
+	const size_t name_end = _token.offset + _token.length;
+	std::string scope = current_scope().name;
+	for (size_t i = 0; i + 1 < parts.size(); ++i)
+		scope += parts[i] + "::";
+	const std::string qualified = scope.substr(0, scope.size() - 2);
+	const auto methods = _sopt_methods.find(qualified);
+	const bool method = methods != _sopt_methods.end() && methods->second.count(parts.back()) != 0;
+
+	const size_t q = src.find('(', name_end);
+	size_t end = q;
+	for (int depth = 0; end < src.size(); ++end)
+	{
+		depth += src[end] == '(' ? 1 : src[end] == ')' ? -1 : 0;
+		if (depth == 0)
+			break;
+	}
+	const size_t close = end;
+	end = src.find('{', close);
+	for (int depth = 0; end < src.size(); ++end)
+	{
+		depth += src[end] == '{' ? 1 : src[end] == '}' ? -1 : 0;
+		if (depth == 0)
+			break;
+	}
+	if (q == std::string::npos || end >= src.size())
+		return error(loc, 3000, "sopt: unexpected end of a struct function"), false;
+	++end;
+	while (!peek(tokenid::end_of_file) && _token_next.offset < end)
+		consume();
+
+	std::string text = src.substr(start, name_begin - start) + (method ? "\x01" : "") + parts.back() + src.substr(name_end, end - name_end);
+	if (method)
+	{
+		const std::string params = src.substr(q + 1, close - q - 1);
+		const bool none = params.find_first_not_of(" \t\r\n") == std::string::npos || params == "void";
+		text.insert((name_begin - start) + 1 + parts.back().size() + (q - name_end) + 1, "\x02 " + qualified + " __sopt_this" + (none ? "" : ", "));
+	}
+	return sopt_enter_scope_text(scope, text, loc, method ? qualified : std::string());
 }
 
 bool reshadefx::parser::parse_function(type type, std::string name, shader_type stype, int num_threads[3])

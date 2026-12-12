@@ -4995,13 +4995,41 @@ void Extractor::mapCalls(const Statement& s, const std::string& text) {
     const Function* f = cg_.function(cg_.values.at(calls[c].second));
     if (!f) return;
     const std::string& name = f->name;
-    if (text.compare(i, name.size(), name) != 0 || (i > 0 && (isIdent(text[i - 1]) || text[i - 1] == '.'))) continue;
+    // An HLSL struct method (the parser's __sopt_this first parameter): obj.f(a), the object belongs to the call.
+    const auto self = f->params.empty() ? cg_.variables.end() : cg_.variables.find(f->params[0]);
+    const bool method = self != cg_.variables.end() && self->second.name == "__sopt_this";
+    if (text.compare(i, name.size(), name) != 0 || (i > 0 && (isIdent(text[i - 1]) || (text[i - 1] == '.' && !method))))
+      continue;
     size_t j = text.find_first_not_of(" \t", i + name.size());
     if (j == std::string::npos || text[j] != '(') continue;
     size_t start = i;  // a namespace in front belongs to the call (ReShade::GetLinearizedDepth)
     while (start >= 2 && text.compare(start - 2, 2, "::") == 0) {
       start -= 2;
       while (start > 0 && isIdent(text[start - 1])) --start;
+    }
+    if (method && start > 0 && text[start - 1] == '.') {
+      // The object: names, members, indices and calls before the '.' (sh.C[0].f(), p.Unpack().f())
+      --start;
+      for (;;) {
+        if (start > 0 && (text[start - 1] == ')' || text[start - 1] == ']')) {
+          int d = 0;
+          while (start > 0) {
+            const char ch = text[--start];
+            d += ch == ')' || ch == ']' ? 1 : ch == '(' || ch == '[' ? -1 : 0;
+            if (d == 0) break;
+          }
+          continue;  // the name or object before a call's or index's bracket
+        } else if (start > 0 && isIdent(text[start - 1])) {
+          while (start > 0 && isIdent(text[start - 1])) --start;
+        } else {
+          break;
+        }
+        if (start > 0 && text[start - 1] == '.') --start;
+        else if (start >= 2 && text.compare(start - 2, 2, "::") == 0) start -= 2;
+        else break;
+      }
+    } else if (method) {
+      continue;  // a method called by its bare name inside another method: no object in the text
     }
     int depth = 0;
     size_t k = j;

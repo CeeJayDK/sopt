@@ -145,6 +145,25 @@ namespace reshadefx
 		bool sopt_glsl_type(const std::string &name, type &type);
 		// HLSL typedef names (typedef float3 Color;), file scope
 		std::unordered_map<std::string, type> _sopt_typedefs;
+		// HLSL 2021 structs with functions (WickedEngine's SH::L1): static members are globals in a namespace named
+		// after the struct; member functions are parsed once the outermost struct is complete, a method with an
+		// 'inout S __sopt_this' first parameter (members read through it, obj.f(a) calls S::f(copy of obj, a)).
+		struct sopt_deferred { std::string scope, text, this_struct; location loc; };
+		std::vector<sopt_deferred> _sopt_deferred;
+		int _sopt_struct_depth = 0;
+		std::unordered_map<std::string, std::set<std::string>> _sopt_methods;  // qualified struct name -> methods
+		std::unordered_map<uint32_t, std::string> _sopt_struct_names;  // struct id -> qualified name ("::SH::L1")
+		std::string _sopt_this_struct;  // the struct whose method is being parsed
+		unsigned int _sopt_temp_count = 0;
+		bool _sopt_this_written = false;  // a store to __sopt_this was emitted (the method changes its object)
+		void sopt_store(const expression &chain, uint32_t value);
+		bool sopt_struct_member(const std::string &struct_name, bool &handled);
+		bool sopt_run_deferred();
+		bool sopt_out_of_line(size_t start, const location &loc);
+		bool sopt_enter_scope_text(const std::string &scope, const std::string &text, const location &loc, const std::string &this_struct);
+		bool sopt_this_member(const std::string &identifier, const scoped_symbol &symbol, const location &loc, expression &exp, bool &handled);
+		bool sopt_method_call(const std::string &name, const location &loc, expression &exp);
+		bool sopt_emit_call(const reshadefx::location &location, const std::string &identifier, scoped_symbol symbol, std::vector<expression> &arguments, expression &exp, bool precise);
 		bool sopt_glsl_declaration(bool &handled, bool &parse_success);
 		static bool sopt_glsl_intrinsic_name(const std::string &name);
 		bool sopt_glsl_intrinsic(const std::string &name, const location &loc, expression &exp);
