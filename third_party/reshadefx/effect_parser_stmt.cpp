@@ -244,7 +244,7 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 				const std::string name = std::move(_token.literal_as_string);
 
 				// sopt: the HLSL entry point (a compute shader when it has [numthreads])
-				if ((sopt_hlsl || sopt_glsl) && stype == shader_type::unknown && name == sopt_hlsl_entry)
+				if ((sopt_hlsl || sopt_glsl) && stype == shader_type::unknown && (name == sopt_hlsl_entry || sopt_hlsl_entries.count(name)))
 				{
 					if (sopt_glsl && _sopt_glsl_compute)
 						std::copy(_sopt_glsl_threads, _sopt_glsl_threads + 3, num_threads);

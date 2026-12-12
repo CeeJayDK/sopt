@@ -1597,6 +1597,8 @@ TEST(fx_hlsl_glsl_extras) {
   CHECK(regionOn(h, 13) != nullptr);  // fmod
   CHECK(regionOn(h, 15) != nullptr);  // select (HLSL 2021)
   CHECK(regionOn(regionsOf("sopt_sm6.hlsl", false), 11) != nullptr);  // newer HLSL syntax (2026-12-12)
+  const auto en = regionsOf("sopt_entries.hlsl", false);  // no main: entry points found by signature
+  for (uint32_t line : {12u, 19u, 28u}) CHECK(regionOn(en, line) != nullptr);  // PSMain, PS returning a struct, CSMain
   const auto obs = regionsOf("sopt_obs.hlsl", false);
   CHECK(regionOn(obs, 15) != nullptr);  // OBS Studio: brace initializers, -NEG(-1)
   const fx::Region* inv = regionOn(obs, 17);  // a likely range from the name: an inverse size

@@ -199,6 +199,85 @@ std::vector<fs::path> folderIncludePaths(const fs::path& file) {
   return dirs;
 }
 
+// Plain HLSL without a main (and no --entry): the pixel and compute shader entry points, found by their signature
+// (owner, 2026-12-12; D3D12 samples name them PSMain / CSMain): a function returning ": SV_Target", one returning a
+// struct with an SV_Target member, or one after [numthreads(...)]. Vertex shaders are not searched (as with main).
+static std::set<std::string> hlslEntries(const std::string& s) {
+  const auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+  const auto skipBack = [&](size_t i) {  // last non-space before i, npos if none
+    while (i > 0 && std::isspace(static_cast<unsigned char>(s[i - 1]))) --i;
+    return i == 0 ? std::string::npos : i - 1;
+  };
+  const auto wordBefore = [&](size_t i) {  // the identifier ending at s[i]
+    size_t b = i + 1;
+    while (b > 0 && ident(s[b - 1])) --b;
+    return s.substr(b, i + 1 - b);
+  };
+  // The name of the function whose parameter list closes at s[close].
+  const auto nameOf = [&](size_t close) -> std::string {
+    int depth = 0;
+    for (size_t i = close + 1; i-- > 0;) {
+      depth += s[i] == ')' ? 1 : s[i] == '(' ? -1 : 0;
+      if (depth == 0) {
+        const size_t e = skipBack(i);
+        return e == std::string::npos || !ident(s[e]) ? std::string() : wordBefore(e);
+      }
+    }
+    return {};
+  };
+  std::set<std::string> entries, outStructs;
+  const auto lower = [](std::string t) {
+    for (char& c : t) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return t;
+  };
+  const std::string ls = lower(s);
+  for (size_t p = ls.find("sv_target"); p != std::string::npos; p = ls.find("sv_target", p + 1)) {
+    const size_t colon = skipBack(p);
+    if (colon == std::string::npos || s[colon] != ':') continue;
+    const size_t before = skipBack(colon);
+    if (before == std::string::npos) continue;
+    if (s[before] == ')') {
+      if (const std::string n = nameOf(before); !n.empty()) entries.insert(n);
+    } else if (const size_t st = ls.rfind("struct", p); st != std::string::npos && s.find('}', st) > p) {
+      size_t b = st + 6;  // a member of "struct Name { ... }"
+      while (b < s.size() && std::isspace(static_cast<unsigned char>(s[b]))) ++b;
+      size_t e = b;
+      while (e < s.size() && ident(s[e])) ++e;
+      if (e > b) outStructs.insert(s.substr(b, e - b));
+    }
+  }
+  // Functions returning such a struct: "Name f(".
+  for (const std::string& t : outStructs)
+    for (size_t p = s.find(t); p != std::string::npos; p = s.find(t, p + 1)) {
+      if ((p > 0 && ident(s[p - 1])) || p + t.size() >= s.size() || !std::isspace(static_cast<unsigned char>(s[p + t.size()])))
+        continue;
+      size_t b = p + t.size();
+      while (b < s.size() && std::isspace(static_cast<unsigned char>(s[b]))) ++b;
+      size_t e = b;
+      while (e < s.size() && ident(s[e])) ++e;
+      size_t q = e;
+      while (q < s.size() && std::isspace(static_cast<unsigned char>(s[q]))) ++q;
+      if (e > b && q < s.size() && s[q] == '(') entries.insert(s.substr(b, e - b));
+    }
+  for (size_t p = ls.find("numthreads"); p != std::string::npos; p = ls.find("numthreads", p + 1)) {
+    if (const size_t o = skipBack(p); o == std::string::npos || s[o] != '[') continue;
+    const size_t open = s.find('(', p);
+    if (open == std::string::npos) continue;
+    size_t q = s.find(']', open);
+    while (q != std::string::npos) {  // more attributes ([RootSignature(...)], [WaveSize(32)])
+      ++q;
+      while (q < s.size() && std::isspace(static_cast<unsigned char>(s[q]))) ++q;
+      if (q >= s.size() || s[q] != '[') break;
+      q = s.find(']', q);
+    }
+    const size_t close = q == std::string::npos ? q : s.find('(', q);  // the parameter list after the return type
+    if (close == std::string::npos) continue;
+    const size_t e = skipBack(close);
+    if (e != std::string::npos && ident(s[e])) entries.insert(wordBefore(e));
+  }
+  return entries;
+}
+
 std::unique_ptr<Effect> loadEffect(const fs::path& path, const LoadOptions& opt,
                                    std::string& errors) {
   reshadefx::preprocessor pp;
@@ -264,6 +343,8 @@ std::unique_ptr<Effect> loadEffect(const fs::path& path, const LoadOptions& opt,
   parser.sopt_glsl = opt.glsl;
   parser.sopt_hlsl_entry = opt.entry;
   const std::string source = opt.glsl ? glslMoveCallers(pp.output()) : pp.output();
+  if (parser.sopt_hlsl && opt.entry == "main" && !std::regex_search(source, std::regex(R"(\bmain\s*\()")))
+    parser.sopt_hlsl_entries = hlslEntries(source);
   if (!parser.parse(source, fx->cg.get())) {
     errors = pp.errors() + parser.errors();
     return nullptr;

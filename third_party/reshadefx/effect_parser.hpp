@@ -6,6 +6,7 @@
 #pragma once
 
 #include "effect_symbol_table.hpp"
+#include <set>
 
 namespace reshadefx
 {
@@ -43,6 +44,8 @@ namespace reshadefx
 		/// </summary>
 		bool sopt_hlsl = false;
 		std::string sopt_hlsl_entry = "main";
+		/// sopt: more HLSL entry points (plain HLSL without a main: found by signature)
+		std::set<std::string> sopt_hlsl_entries;
 		/// sopt (HLSL mode): the entry point is a compute shader when it has a [numthreads] attribute. Resources whose
 		/// elements are read as Name[index] (textures, buffers, RW textures and typed RW buffers), and of those the
 		/// buffers (filled while parsing).
