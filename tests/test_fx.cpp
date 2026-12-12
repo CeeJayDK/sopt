@@ -1616,6 +1616,13 @@ TEST(fx_hlsl_glsl_extras) {
     CHECK(t.find("gBindless[id].Sample(gSamplers[0], uv)") != std::string::npos);
     CHECK(t.find("gBindless[id + 1].Sample(gSamplers[0], uv)") != std::string::npos);
   }
+  // A struct as a member of another (HLSL mode only: ReShade FX keeps them flat).
+  const auto ns = regionsOf("sopt_nested.hlsl", false);
+  CHECK(regionOn(ns, 8) != nullptr);
+  if (const fx::Region* r = regionOn(ns, 15))
+    CHECK(toString(r->prog.target, r->prog.inputs) == "w.first.tint * w.first.density + w.second.tint * w.gain");
+  else
+    CHECK(false);
   const auto obs = regionsOf("sopt_obs.hlsl", false);
   CHECK(regionOn(obs, 15) != nullptr);  // OBS Studio: brace initializers, -NEG(-1)
   const fx::Region* inv = regionOn(obs, 17);  // a likely range from the name: an inverse size

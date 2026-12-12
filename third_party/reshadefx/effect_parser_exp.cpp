@@ -1139,17 +1139,27 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 				if (sopt_hlsl && cast_type.is_struct() && !cast_type.is_array() && exp.is_constant && exp.type.is_scalar() && exp.constant.as_uint[0] == 0)
 				{
 					const codegen::id v = _codegen->define_variable(location, cast_type);
-					const std::vector<member_type> &members = _codegen->get_struct(cast_type.struct_definition).member_list;
-					for (size_t m = 0; m < members.size(); ++m)
-					{
-						expression field;
-						field.reset_to_lvalue(location, v, cast_type);
-						field.add_member_access(static_cast<unsigned int>(m), members[m].type);
-						constant zero = {};
-						if (members[m].type.is_array())
-							zero.array_data.resize(members[m].type.array_length);
-						sopt_store(field, _codegen->emit_constant(members[m].type, zero));
-					}
+					// every member zero, the members of a nested struct too
+					const auto zero_members = [&](const auto &self, const expression &object) -> void {
+						const std::vector<member_type> &members = _codegen->get_struct(object.type.struct_definition).member_list;
+						for (size_t m = 0; m < members.size(); ++m)
+						{
+							expression field = object;
+							field.add_member_access(static_cast<unsigned int>(m), members[m].type);
+							if (members[m].type.is_struct() && !members[m].type.is_array())
+							{
+								self(self, field);
+								continue;
+							}
+							constant zero = {};
+							if (members[m].type.is_array())
+								zero.array_data.resize(members[m].type.array_length);
+							sopt_store(field, _codegen->emit_constant(members[m].type, zero));
+						}
+					};
+					expression whole;
+					whole.reset_to_lvalue(location, v, cast_type);
+					zero_members(zero_members, whole);
 					exp.reset_to_lvalue(location, v, cast_type);
 					exp.reset_to_rvalue(location, _codegen->emit_load(exp), cast_type);
 					return true;

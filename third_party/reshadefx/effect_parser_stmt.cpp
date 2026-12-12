@@ -1227,7 +1227,7 @@ bool reshadefx::parser::parse_struct()
 				parse_success = false;
 				error(member.location, 3038, '\'' + member.name + "': struct members cannot be void");
 			}
-			if (member.type.is_struct()) // Nesting structures would make input/output argument flattening more complicated, so prevent it for now
+			if (member.type.is_struct() && !sopt_hlsl) // sopt: HLSL code nests them (WickedEngine); nesting structures would make input/output argument flattening more complicated, so prevent it for now
 			{
 				parse_success = false;
 				error(member.location, 3090, '\'' + member.name + "': nested struct members are not supported");
@@ -3498,6 +3498,34 @@ bool reshadefx::parser::sopt_hlsl_declaration(bool &handled, bool &parse_success
 	const std::string word = _token_next.literal_as_string;
 	if (!peek(tokenid::identifier) && !peek(tokenid::reserved))
 		return true;
+
+	// ConstantBuffer<T> Name [: register(bN)]; (SM 5.1): cbuffer __sopt_cb_Name { T Name; }
+	if (peek(tokenid::identifier) && word == "ConstantBuffer")
+	{
+		handled = true;
+		consume();
+		if (!expect('<'))
+			return parse_success = false, true;
+		const size_t begin = _token_next.offset;
+		while (!peek('>') && !peek(tokenid::end_of_file))
+			consume();
+		const std::string element = _lexer->input_string().substr(begin, _token_next.offset - begin);
+		if (!expect('>') || !expect(tokenid::identifier))
+			return parse_success = false, true;
+		const std::string name = _token.literal_as_string;
+		const location name_location = _token.location;
+		if (peek('['))
+		{
+			error(_token_next.location, 3000, "sopt: arrays of constant buffers are not supported");
+			return parse_success = false, true;
+		}
+		if (accept(':') && !((accept(tokenid::identifier) || expect(tokenid::reserved)) && sopt_skip_parens()))
+			return parse_success = false, true;
+		if (!expect(';'))
+			return parse_success = false, true;
+		parse_success = sopt_parse_text("cbuffer __sopt_cb_" + name + " { " + element + ' ' + name + "; };", name_location, nullptr);
+		return true;
+	}
 
 	// cbuffer / tbuffer Name [: register(bN)] { members } [;]: the members are uniforms
 	if (peek(tokenid::identifier) && (word == "cbuffer" || word == "tbuffer"))
