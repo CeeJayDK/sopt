@@ -918,6 +918,9 @@ void reshadefx::lexer::parse_identifier(token &tok) const
 		if (sopt_glsl && (it->second == tokenid::reserved ||
 			std::find(std::begin(glsl_free), std::end(glsl_free), tok.literal_as_string) != std::end(glsl_free)))
 			return;
+		static const std::string_view hlsl_free[] = { "packed", "external", "foreach", "cast", "asm_fragment" };
+		if (sopt_hlsl && std::find(std::begin(hlsl_free), std::end(hlsl_free), tok.literal_as_string) != std::end(hlsl_free))
+			return;
 		tok.id = it->second;
 	}
 }

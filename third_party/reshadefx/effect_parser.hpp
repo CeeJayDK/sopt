@@ -140,6 +140,8 @@ namespace reshadefx
 
 		// sopt: GLSL mode helpers (see sopt_glsl)
 		bool sopt_glsl_type(const std::string &name, type &type);
+		// HLSL typedef names (typedef float3 Color;), file scope
+		std::unordered_map<std::string, type> _sopt_typedefs;
 		bool sopt_glsl_declaration(bool &handled, bool &parse_success);
 		static bool sopt_glsl_intrinsic_name(const std::string &name);
 		bool sopt_glsl_intrinsic(const std::string &name, const location &loc, expression &exp);

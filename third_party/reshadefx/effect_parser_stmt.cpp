@@ -30,6 +30,7 @@ bool reshadefx::parser::parse(std::string source, codegen *backend)
 {
 	_lexer = new lexer(std::move(source));
 	_lexer->sopt_glsl = sopt_glsl;
+	_lexer->sopt_hlsl = sopt_hlsl;
 	_codegen = backend;
 
 	consume();
@@ -77,6 +78,17 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 
 		if (!expect(')'))
 			return false;
+	}
+
+	// sopt: HLSL "typedef T name;" at file scope (FidelityFX, Jolt): name reads as T from here on
+	if (sopt_hlsl && peek(tokenid::reserved) && _token_next.literal_as_string == "typedef")
+	{
+		consume();
+		type t = {};
+		if (!parse_type(t) || !expect(tokenid::identifier))
+			return false;
+		_sopt_typedefs[_token.literal_as_string] = t;
+		return expect(';');
 	}
 
 	if (accept(tokenid::namespace_))
@@ -205,6 +217,13 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 			else
 			{
 				warning(_token.location, 0, "unknown attribute '" + attribute + "'");
+				// sopt: skip its arguments ([RootSignature("...")], [WaveSize(32)], [outputtopology("triangle")])
+				if (accept('('))
+					for (int depth = 1; depth > 0 && !peek(tokenid::end_of_file);)
+					{
+						consume();
+						depth += _token.id == tokenid::parenthesis_open ? 1 : _token.id == tokenid::parenthesis_close ? -1 : 0;
+					}
 			}
 
 			if (!expect(']'))
@@ -3016,6 +3035,7 @@ bool reshadefx::parser::sopt_parse_text(const std::string &text, const location 
 	const token saved_token = _token, saved_next = _token_next, saved_backup = _token_backup;
 	_lexer = new lexer(text, true, true, true, false, false, true, loc);
 	_lexer->sopt_glsl = sopt_glsl;
+	_lexer->sopt_hlsl = sopt_hlsl;
 	consume();
 	bool success = true;
 	if (exp != nullptr)

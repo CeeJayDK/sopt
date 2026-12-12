@@ -273,6 +273,16 @@ bool reshadefx::parser::accept_type_class(type &type)
 		}
 	}
 
+	if (sopt_hlsl && peek(tokenid::identifier))
+		if (const auto td = _sopt_typedefs.find(_token_next.literal_as_string); td != _sopt_typedefs.end())
+		{
+			consume();
+			const unsigned int qualifiers = type.qualifiers;
+			type = td->second;
+			type.qualifiers |= qualifiers;
+			return true;
+		}
+
 	if (peek(tokenid::identifier) || peek(tokenid::colon_colon))
 	{
 		type.base = type::t_struct;
@@ -638,6 +648,10 @@ bool reshadefx::parser::accept_type_class(type &type)
 bool reshadefx::parser::accept_type_qualifiers(type &type)
 {
 	unsigned int qualifiers = 0;
+
+	// sopt: HLSL matrix layout (row_major float4x4 m;): only how the matrix is stored, rows read the same
+	while (sopt_hlsl && peek(tokenid::reserved) && (_token_next.literal_as_string == "row_major" || _token_next.literal_as_string == "column_major"))
+		consume();
 
 	// Storage
 	if (accept(tokenid::extern_))
