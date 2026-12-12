@@ -813,11 +813,12 @@ void reshadefx::preprocessor::parse_include()
 	file_path.make_preferred();
 	const std::string file_path_string = file_path.u8string();
 
-	// Detect recursive include and abort to avoid infinite loop
-	if (std::find_if(_input_stack.begin(), _input_stack.end(),
+	// sopt: a file may include itself again through others (headers behind include guards that include each other,
+	// e.g. WickedEngine's ShaderInterop_*.h); only an include chain that never ends is an error (clang allows 200 levels).
+	if (std::count_if(_input_stack.begin(), _input_stack.end(),
 			[&file_path_string](const input_level &level) {
 				return level.name == file_path_string;
-			}) != _input_stack.end())
+			}) >= 32)
 		return error(_token.location, "recursive #include");
 
 	std::string input;

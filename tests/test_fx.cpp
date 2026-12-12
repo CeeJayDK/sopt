@@ -1515,6 +1515,27 @@ TEST(fx_pragma_once_one_spelling) {
   fs::remove_all(root.parent_path().parent_path(), ec);
 }
 
+TEST(fx_guarded_include_cycle) {
+  // a.h and b.h include each other behind include guards (WickedEngine's ShaderInterop_*.h, 2026-12-12): fine for
+  // every compiler, was "recursive #include". A file that includes itself with no guard is still an error.
+  const fs::path root = fs::temp_directory_path() / "sopt-test-cycle";
+  fs::create_directories(root);
+  std::ofstream(root / "a.h") << "#ifndef A_H\n#define A_H\n#include \"b.h\"\nstatic const float KA = 0.5;\n#endif\n";
+  std::ofstream(root / "b.h") << "#ifndef B_H\n#define B_H\n#include \"a.h\"\nstatic const float KB = 0.25;\n#endif\n";
+  std::ofstream(root / "loop.h") << "#include \"loop.h\"\n";
+  std::ofstream(root / "ok.hlsl") << "#include \"a.h\"\nfloat4 main(float4 p : SV_Position) : SV_Target { return p * KA + KB; }\n";
+  std::ofstream(root / "bad.hlsl") << "#include \"loop.h\"\nfloat4 main(float4 p : SV_Position) : SV_Target { return p; }\n";
+  std::string err;
+  auto e = fx::loadEffect((root / "ok.hlsl").generic_string(), fx::LoadOptions(), err);
+  CHECK(e != nullptr);
+  if (!e) std::printf("  %s\n", err.c_str());
+  err.clear();
+  CHECK(fx::loadEffect((root / "bad.hlsl").generic_string(), fx::LoadOptions(), err) == nullptr);
+  CHECK(err.find("recursive #include") != std::string::npos);
+  std::error_code ec;
+  fs::remove_all(root, ec);
+}
+
 TEST(fx_const_guard) {
   // Line 20 names Dark, a static const here but a slider when SLIDERS is 1: its variants only for this build (a guard,
   // which easy mode leaves alone). Line 21 names no such constant: no guard. A #define over two lines (11) must not
