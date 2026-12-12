@@ -514,12 +514,19 @@ bool reshadefx::parser::accept_type_class(type &type)
 	if (sopt_hlsl && peek(tokenid::identifier))
 		if (const auto td = _sopt_typedefs.find(_token_next.literal_as_string); td != _sopt_typedefs.end())
 		{
+			backup();
 			consume();
+			if (peek(tokenid::colon_colon)) // Name::Value of a scoped enum, not the type
+			{
+				restore();
+				goto sopt_not_typedef;
+			}
 			const unsigned int qualifiers = type.qualifiers;
 			type = td->second;
 			type.qualifiers |= qualifiers;
 			return true;
 		}
+sopt_not_typedef:
 
 	if (peek(tokenid::identifier) || peek(tokenid::colon_colon))
 	{

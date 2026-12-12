@@ -143,6 +143,7 @@ namespace reshadefx
 			unsigned int array_dims = 0; // Name[] / Name[N] (bindless): every element reads the one stand-in
 		};
 		bool sopt_skip_brackets(unsigned int *count = nullptr);
+		bool sopt_enum_declaration();
 		bool sopt_argument_texts(char close, std::vector<std::string> &args);
 		std::string sopt_expression_text();
 		bool sopt_hlsl_resource_access(const sopt_resource &res, const location &loc, expression &exp);

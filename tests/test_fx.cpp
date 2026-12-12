@@ -1623,6 +1623,12 @@ TEST(fx_hlsl_glsl_extras) {
     CHECK(toString(r->prog.target, r->prog.inputs) == "w.first.tint * w.first.density + w.second.tint * w.gain");
   else
     CHECK(false);
+  // Enums: plain, scoped (Mode::Hard) and inside a struct; values count on from the last one given.
+  const auto enums = regionsOf("sopt_enum.hlsl", false);
+  if (const fx::Region* r = regionOn(enums, 14))
+    CHECK(toString(r->prog.target, r->prog.inputs) == "c.xy.x * 5.0 + c.xy.y * 3.0");
+  else
+    CHECK(false);
   const auto obs = regionsOf("sopt_obs.hlsl", false);
   CHECK(regionOn(obs, 15) != nullptr);  // OBS Studio: brace initializers, -NEG(-1)
   const fx::Region* inv = regionOn(obs, 17);  // a likely range from the name: an inverse size

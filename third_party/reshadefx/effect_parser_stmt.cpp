@@ -84,6 +84,10 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 	if (sopt_hlsl && peek(tokenid::reserved) && _token_next.literal_as_string == "template")
 		return parse_success = sopt_template_declaration(), true;
 
+	// sopt: HLSL enums
+	if (sopt_hlsl && peek(tokenid::reserved) && _token_next.literal_as_string == "enum")
+		return parse_success = sopt_enum_declaration(), true;
+
 	// sopt: HLSL "typedef T name;" at file scope (FidelityFX, Jolt): name reads as T from here on
 	if (sopt_hlsl && peek(tokenid::reserved) && _token_next.literal_as_string == "typedef")
 	{
@@ -1365,6 +1369,13 @@ bool reshadefx::parser::sopt_struct_member(const std::string &struct_name, bool 
 	// The body is read in the struct's namespace (parse_struct)
 	const std::string qualified = current_scope().name.substr(0, current_scope().name.size() - 2);
 	static_cast<void>(struct_name);
+
+	// An enum: its values are constants of the struct's namespace
+	if (peek(tokenid::reserved) && _token_next.literal_as_string == "enum")
+	{
+		handled = true;
+		return sopt_enum_declaration();
+	}
 
 	// A nested struct: parsed now, in the outer struct's namespace (its members may use the outer's constants)
 	if (accept(tokenid::struct_))
@@ -3688,6 +3699,47 @@ bool reshadefx::parser::sopt_hlsl_declaration(bool &handled, bool &parse_success
 		return true;
 	}
 	return true;
+}
+
+// sopt: HLSL "enum [class] [Name] [: T] { A, B = 4, C };": the values are static constants (int unless T is
+// given), those of a scoped enum (enum class) in a namespace Name (Name::A); Name reads as their type.
+bool reshadefx::parser::sopt_enum_declaration()
+{
+	const location loc = _token_next.location;
+	consume(); // enum
+	bool scoped = false;
+	if ((peek(tokenid::reserved) && _token_next.literal_as_string == "class") || peek(tokenid::struct_))
+		consume(), scoped = true;
+	std::string name;
+	if (accept(tokenid::identifier))
+		name = _token.literal_as_string;
+	type t = { type::t_int, 1, 1 };
+	if (accept(':') && !parse_type(t))
+		return false;
+	if (!expect('{'))
+		return false;
+	std::string text, previous;
+	while (!peek('}') && !peek(tokenid::end_of_file))
+	{
+		if (!expect(tokenid::identifier))
+			return false;
+		const std::string value = _token.literal_as_string;
+		std::string init = previous.empty() ? "0" : '(' + previous + ") + 1";
+		if (accept('='))
+			init = sopt_expression_text();
+		text += "static const " + t.description() + ' ' + value + " = " + t.description() + "(" + init + "); ";
+		previous = value;
+		if (!accept(','))
+			break;
+	}
+	if (!expect('}'))
+		return false;
+	accept(';');
+	if (scoped && !name.empty())
+		text = "namespace " + name + " { " + text + "}";
+	if (!name.empty())
+		_sopt_typedefs[name] = t;
+	return text.empty() || sopt_parse_text(text, loc, nullptr);
 }
 
 // sopt: skips array brackets after a declared name ([], [N], [N][M]), counting them.
