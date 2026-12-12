@@ -9,6 +9,68 @@
 #include <cassert>
 #include <iterator> // std::back_inserter
 #include <algorithm> // std::find_if, std::lower_bound, std::set_union
+#include <cmath>
+#include <cstring>
+
+// sopt: an intrinsic call with constant arguments outside a function, e.g. a global "static const float SqrtPi =
+// sqrt(Pi);" (WickedEngine) or "asfloat(0x7F7FFFFF)" (MiniEngine): HLSL and GLSL allow it, ReShade FX does not. Folded
+// here in float32 as fxc folds it. Returns false for anything else (the caller reports the error).
+static bool sopt_fold_constant_call(const std::string &name, std::vector<reshadefx::expression> &args, reshadefx::expression &exp)
+{
+	using reshadefx::type;
+	if (args.empty() || args.size() > 2)
+		return false;
+	unsigned int rows = 1;
+	for (const reshadefx::expression &a : args)
+	{
+		if (!a.is_constant || !(a.type.is_scalar() || a.type.is_vector()) || a.type.is_array())
+			return false;
+		rows = std::max(rows, a.type.rows);
+	}
+	const bool bits = name == "asfloat" || name == "asuint" || name == "asint";
+	if (bits)
+	{
+		if (args.size() != 1)
+			return false;
+		reshadefx::constant c = args[0].constant;
+		const type t = { name == "asfloat" ? type::t_float : name == "asuint" ? type::t_uint : type::t_int, args[0].type.rows, 1 };
+		exp.reset_to_rvalue_constant(args[0].location, std::move(c), t);
+		return true;
+	}
+	using unary = float (*)(float);
+	using binary = float (*)(float, float);
+	static const std::pair<const char *, unary> unaries[] = {
+		{ "sqrt", [](float x) { return std::sqrt(x); } }, { "rsqrt", [](float x) { return 1.0f / std::sqrt(x); } },
+		{ "rcp", [](float x) { return 1.0f / x; } }, { "abs", [](float x) { return std::fabs(x); } },
+		{ "exp", [](float x) { return std::exp(x); } }, { "exp2", [](float x) { return std::exp2(x); } },
+		{ "log", [](float x) { return std::log(x); } }, { "log2", [](float x) { return std::log2(x); } },
+		{ "sin", [](float x) { return std::sin(x); } }, { "cos", [](float x) { return std::cos(x); } },
+		{ "tan", [](float x) { return std::tan(x); } }, { "floor", [](float x) { return std::floor(x); } },
+		{ "ceil", [](float x) { return std::ceil(x); } }, { "frac", [](float x) { return x - std::floor(x); } },
+		{ "saturate", [](float x) { return std::fmin(std::fmax(x, 0.0f), 1.0f); } },
+		{ "radians", [](float x) { return x * 0.0174532925f; } }, { "degrees", [](float x) { return x * 57.2957795f; } } };
+	static const std::pair<const char *, binary> binaries[] = {
+		{ "pow", [](float x, float y) { return std::pow(x, y); } }, { "min", [](float x, float y) { return std::fmin(x, y); } },
+		{ "max", [](float x, float y) { return std::fmax(x, y); } }, { "atan2", [](float y, float x) { return std::atan2(y, x); } } };
+	unary u = nullptr;
+	binary b = nullptr;
+	for (const auto &f : unaries)
+		if (args.size() == 1 && name == f.first)
+			u = f.second;
+	for (const auto &f : binaries)
+		if (args.size() == 2 && name == f.first)
+			b = f.second;
+	if (u == nullptr && b == nullptr)
+		return false;
+	const type t = { type::t_float, rows, 1 };
+	for (reshadefx::expression &a : args)
+		a.add_cast_operation(t);
+	reshadefx::constant c = {};
+	for (unsigned int i = 0; i < rows; ++i)
+		c.as_float[i] = u ? u(args[0].constant.as_float[i]) : b(args[0].constant.as_float[i], args[1].constant.as_float[i]);
+	exp.reset_to_rvalue_constant(args[0].location, std::move(c), t);
+	return true;
+}
 
 #define RESHADEFX_SHORT_CIRCUIT 0
 
@@ -1168,6 +1230,8 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 				return false;
 
 			// Function calls can only be made from within functions
+			if (!_codegen->is_in_function() && !symbol.id && sopt_fold_constant_call(identifier, arguments, exp))
+				goto sopt_postfix; // swizzles and the like still apply
 			if (!_codegen->is_in_function())
 			{
 				error(location, 3005, "invalid function call outside of a function");
@@ -1392,6 +1456,7 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 		}
 	}
 
+sopt_postfix:
 	while (!peek(tokenid::end_of_file))
 	{
 		location = _token_next.location;
