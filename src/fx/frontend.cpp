@@ -1657,6 +1657,9 @@ Extractor::Leaf& Extractor::leafOf(const Value& v, size_t& vecStart) {
   const Variable* var = nullptr;
   if (auto it = cg_.variables.find(v.base); it != cg_.variables.end()) var = &it->second;
   if (!var) throw Unsupported("load of a non-variable");
+  bool wide = var->type.has(reshadefx::type::q_sopt_wide);  // HLSL 64-bit integers are read as 32 bits
+  for (const auto& op : v.chain) wide = wide || op.from.has(reshadefx::type::q_sopt_wide) || op.to.has(reshadefx::type::q_sopt_wide);
+  if (wide) throw Unsupported("64-bit integer");
   std::string text = varText(v.base);
   std::string semantic;
   reshadefx::type t = var->type;

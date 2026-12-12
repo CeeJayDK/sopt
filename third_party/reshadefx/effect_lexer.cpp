@@ -1170,6 +1170,21 @@ void reshadefx::lexer::parse_numeric_literal(token &tok) const
 		}
 	}
 
+	// sopt (HLSL): 64-bit integer suffixes (1ull, 0ll, 5lu) on an integer that fits 32 bits
+	if (sopt_hlsl && tok.id == tokenid::int_literal && mantissa <= 0xFFFFFFFF)
+	{
+		const char *s = end;
+		bool l = false, u = false;
+		for (; *s == 'u' || *s == 'U' || *s == 'l' || *s == 'L'; ++s)
+			(*s == 'l' || *s == 'L' ? l : u) = true;
+		if (l)
+		{
+			end = s;
+			if (u)
+				tok.id = tokenid::uint_literal;
+		}
+	}
+
 	// Various suffixes force specific literal types
 	if ((*end == 'U' || *end == 'u') && tok.id == tokenid::int_literal) // The 'u' suffix is only valid on integers and needs to be ignored otherwise
 	{

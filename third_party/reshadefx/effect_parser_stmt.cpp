@@ -1739,7 +1739,7 @@ bool reshadefx::parser::parse_function(type type, std::string name, shader_type 
 	if (!expect('(')) // Functions always have a parameter list
 		return false;
 
-	if (type.qualifiers != 0)
+	if ((type.qualifiers & ~type::q_sopt_wide) != 0)
 	{
 		error(function_location, 3047, '\'' + name + "': function return type cannot have any qualifiers");
 		return false;
@@ -3898,6 +3898,20 @@ bool reshadefx::parser::sopt_hlsl_resource_access(const sopt_resource &res, cons
 	if (!expect(tokenid::identifier))
 		return false;
 	const std::string method = _token.literal_as_string;
+	// Load<T>(address) / Store<T>(address, value) of a byte address buffer: T's text
+	std::string templated;
+	if (res.kind == 'b' && accept('<'))
+	{
+		const size_t begin = _token_next.offset;
+		for (int depth = 1; !peek(tokenid::end_of_file); consume())
+			if (peek('<'))
+				++depth;
+			else if (peek('>') && --depth == 0)
+				break;
+		templated = _lexer->input_string().substr(begin, _token_next.offset - begin);
+		if (!expect('>'))
+			return false;
+	}
 	if (!peek('('))
 	{
 		error(_token_next.location, 3000, "sopt: expected '(' after resource method '" + method + '\'');
@@ -3922,7 +3936,21 @@ bool reshadefx::parser::sopt_hlsl_resource_access(const sopt_resource &res, cons
 	{
 		static const char *const parts[] = { ".x", ".xy", ".xyz", "" };
 		const size_t n = method.size() > 4 && std::isdigit(static_cast<unsigned char>(method.back())) ? method.back() - '1' : 0;
-		if (method.rfind("Load", 0) == 0 && n < 4)
+		if (method == "Load" && !templated.empty())
+		{
+			// a static global of type T per T (reads of globals end regions, like the buffer's own)
+			std::string &g = _sopt_typed_loads[templated];
+			if (g.empty())
+			{
+				g = "__sopt_ld" + std::to_string(_sopt_typed_loads.size()) + '_';
+				if (!sopt_parse_text("static " + templated + ' ' + g + ';', loc, nullptr))
+					return false;
+			}
+			text = g;
+		}
+		else if (method == "Store" && !templated.empty())
+			text = "(" + arg(args, 1) + ')';
+		else if (method.rfind("Load", 0) == 0 && n < 4)
 			text = global + parts[n];
 		else if (method.rfind("Store", 0) == 0 && n < 4)
 			text = global + parts[n] + " = " + arg(args, 1);

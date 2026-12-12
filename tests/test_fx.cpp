@@ -1629,6 +1629,10 @@ TEST(fx_hlsl_glsl_extras) {
     CHECK(toString(r->prog.target, r->prog.inputs) == "c.xy.x * 5.0 + c.xy.y * 3.0");
   else
     CHECK(false);
+  // SM 6.0 64-bit integers parse as 32-bit stand-ins that no region reads; Load<T> / Store<T> of byte address buffers.
+  const auto wide = regionsOf("sopt_wide.hlsl", false);
+  CHECK(regionOn(wide, 14) != nullptr);
+  CHECK(regionOn(wide, 12) == nullptr);
   const auto obs = regionsOf("sopt_obs.hlsl", false);
   CHECK(regionOn(obs, 15) != nullptr);  // OBS Studio: brace initializers, -NEG(-1)
   const fx::Region* inv = regionOn(obs, 17);  // a likely range from the name: an inverse size

@@ -144,6 +144,7 @@ namespace reshadefx
 		};
 		bool sopt_skip_brackets(unsigned int *count = nullptr);
 		bool sopt_enum_declaration();
+		std::unordered_map<std::string, std::string> _sopt_typed_loads; // Load<T>: T -> its stand-in global
 		bool sopt_argument_texts(char close, std::vector<std::string> &args);
 		std::string sopt_expression_text();
 		bool sopt_hlsl_resource_access(const sopt_resource &res, const location &loc, expression &exp);

@@ -512,6 +512,24 @@ bool reshadefx::parser::accept_type_class(type &type)
 	}
 
 	if (sopt_hlsl && peek(tokenid::identifier))
+	{
+		// SM 6.0 64-bit integers (uint64_t, int64_t3): 32-bit stand-ins marked q_sopt_wide
+		const std::string w = _token_next.literal_as_string; // a copy: consume() replaces it
+		const bool u = w.rfind("uint64_t", 0) == 0, i = w.rfind("int64_t", 0) == 0;
+		const size_t len = u ? 8 : 7;
+		if ((u || i) && (w.size() == len || (w.size() == len + 1 && w[len] >= '1' && w[len] <= '4')))
+		{
+			consume();
+			const unsigned int qualifiers = type.qualifiers;
+			type = {};
+			type.base = u ? type::t_uint : type::t_int;
+			type.rows = w.size() == len ? 1 : w[len] - '0';
+			type.cols = 1;
+			type.qualifiers = qualifiers | type::q_sopt_wide;
+			return true;
+		}
+	}
+	if (sopt_hlsl && peek(tokenid::identifier))
 		if (const auto td = _sopt_typedefs.find(_token_next.literal_as_string); td != _sopt_typedefs.end())
 		{
 			backup();
