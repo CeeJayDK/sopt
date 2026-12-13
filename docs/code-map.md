@@ -60,6 +60,7 @@ Everything rests on `src/ir`: what an operation is, what it costs on each GPU, a
 | `src/cli/fx_main.cpp` | **sopt-fx**, the main program: reads effects, finds regions, searches them in parallel, uses the cache (`sopt-cache.txt`), measures, writes the output folder. Start here. |
 | `src/cli/main.cpp` | **sopt**: searches one small problem from a `.sopt` file and prints the alternatives. Good for experiments. |
 | `src/cli/console.cpp` | Title box, colors and progress bars in the terminal. |
+| `src/cli/crash.cpp` | sopt-fx crash report: what each thread was doing, written to sopt-crash.txt. |
 | `bench/bench.cpp` | **sopt-bench**: runs the example and random problems to check that search changes help. |
 
 ### The math (`src/ir`)

@@ -3368,3 +3368,9 @@ Compared with the family's expected values and with earlier reports of the same 
   v1.10.2611, licenses in Docs\DXC-*): plain HLSL output is compiled with DXC (SM 6.6 per entry point stage, -HV 2021,
   16-bit types if the original needs them) for every SOPT_GROUP; a variant DXC rejects is dropped like one that does
   not parse ($SOPT_DXC, else dxc.exe next to sopt-fx). culpritSwitch reads DXC's file:line:col and any file extension.
+- Crash report (owner, 2026-12-14: a user's sopt-fx run stopped with no message): src/cli/crash.cpp. Each thread
+  records its activity (reading <file>, searching / checking / measuring <file:line>, checking the written <file>);
+  on an access violation, stack overflow, uncaught exception (terminate handler set per thread: MSVC keeps it per
+  thread) or abort, sopt-fx prints the reason and every activity, writes <out>/sopt-crash.txt (plus the command line)
+  and exits 3; a second crashing thread waits for the first report. SweetOpt.bat points to the file. Tested with an
+  injected null write and an uncaught exception in two search threads.
