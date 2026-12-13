@@ -9,6 +9,68 @@
 #include <cassert>
 #include <iterator> // std::back_inserter
 #include <algorithm> // std::find_if, std::lower_bound, std::set_union
+#include <cmath>
+#include <cstring>
+
+// sopt: an intrinsic call with constant arguments outside a function, e.g. a global "static const float SqrtPi =
+// sqrt(Pi);" (WickedEngine) or "asfloat(0x7F7FFFFF)" (MiniEngine): HLSL and GLSL allow it, ReShade FX does not. Folded
+// here in float32 as fxc folds it. Returns false for anything else (the caller reports the error).
+static bool sopt_fold_constant_call(const std::string &name, std::vector<reshadefx::expression> &args, reshadefx::expression &exp)
+{
+	using reshadefx::type;
+	if (args.empty() || args.size() > 2)
+		return false;
+	unsigned int rows = 1;
+	for (const reshadefx::expression &a : args)
+	{
+		if (!a.is_constant || !(a.type.is_scalar() || a.type.is_vector()) || a.type.is_array())
+			return false;
+		rows = std::max(rows, a.type.rows);
+	}
+	const bool bits = name == "asfloat" || name == "asuint" || name == "asint";
+	if (bits)
+	{
+		if (args.size() != 1)
+			return false;
+		reshadefx::constant c = args[0].constant;
+		const type t = { name == "asfloat" ? type::t_float : name == "asuint" ? type::t_uint : type::t_int, args[0].type.rows, 1 };
+		exp.reset_to_rvalue_constant(args[0].location, std::move(c), t);
+		return true;
+	}
+	using unary = float (*)(float);
+	using binary = float (*)(float, float);
+	static const std::pair<const char *, unary> unaries[] = {
+		{ "sqrt", [](float x) { return std::sqrt(x); } }, { "rsqrt", [](float x) { return 1.0f / std::sqrt(x); } },
+		{ "rcp", [](float x) { return 1.0f / x; } }, { "abs", [](float x) { return std::fabs(x); } },
+		{ "exp", [](float x) { return std::exp(x); } }, { "exp2", [](float x) { return std::exp2(x); } },
+		{ "log", [](float x) { return std::log(x); } }, { "log2", [](float x) { return std::log2(x); } },
+		{ "sin", [](float x) { return std::sin(x); } }, { "cos", [](float x) { return std::cos(x); } },
+		{ "tan", [](float x) { return std::tan(x); } }, { "floor", [](float x) { return std::floor(x); } },
+		{ "ceil", [](float x) { return std::ceil(x); } }, { "frac", [](float x) { return x - std::floor(x); } },
+		{ "saturate", [](float x) { return std::fmin(std::fmax(x, 0.0f), 1.0f); } },
+		{ "radians", [](float x) { return x * 0.0174532925f; } }, { "degrees", [](float x) { return x * 57.2957795f; } } };
+	static const std::pair<const char *, binary> binaries[] = {
+		{ "pow", [](float x, float y) { return std::pow(x, y); } }, { "min", [](float x, float y) { return std::fmin(x, y); } },
+		{ "max", [](float x, float y) { return std::fmax(x, y); } }, { "atan2", [](float y, float x) { return std::atan2(y, x); } } };
+	unary u = nullptr;
+	binary b = nullptr;
+	for (const auto &f : unaries)
+		if (args.size() == 1 && name == f.first)
+			u = f.second;
+	for (const auto &f : binaries)
+		if (args.size() == 2 && name == f.first)
+			b = f.second;
+	if (u == nullptr && b == nullptr)
+		return false;
+	const type t = { type::t_float, rows, 1 };
+	for (reshadefx::expression &a : args)
+		a.add_cast_operation(t);
+	reshadefx::constant c = {};
+	for (unsigned int i = 0; i < rows; ++i)
+		c.as_float[i] = u ? u(args[0].constant.as_float[i]) : b(args[0].constant.as_float[i], args[1].constant.as_float[i]);
+	exp.reset_to_rvalue_constant(args[0].location, std::move(c), t);
+	return true;
+}
 
 #define RESHADEFX_SHORT_CIRCUIT 0
 
@@ -190,6 +252,244 @@ bool reshadefx::parser::sopt_glsl_type(const std::string &name, type &type)
 	return false;
 }
 
+// sopt: an identifier inside an HLSL struct's method: 'this', a member (unless a local of that name hides it) or
+// a method of the struct (called on this).
+bool reshadefx::parser::sopt_this_member(const std::string &identifier, const scoped_symbol &symbol, const location &loc, expression &exp, bool &handled)
+{
+	if (identifier == "this")
+		return handled = true, sopt_parse_text("__sopt_this", loc, &exp);
+	if (symbol.id && symbol.scope.level > symbol.scope.namespace_level)
+		return true; // a local
+	const scoped_symbol s = find_symbol(_sopt_this_struct.substr(2), { "::", 0, 0 }, true);
+	if (s.op != symbol_type::structure)
+		return true;
+	const auto methods = _sopt_methods.find(_sopt_this_struct);
+	if (peek('(') && methods != _sopt_methods.end() && methods->second.count(identifier))
+	{
+		std::vector<std::string> args;
+		if (!sopt_argument_texts(')', args))
+			return false;
+		std::string text = _sopt_this_struct + "::" + identifier + "(__sopt_this"; // qualified: not rewritten again
+		for (const std::string &a : args)
+			text += ", (" + a + ')';
+		return handled = true, sopt_parse_text(text + ')', loc, &exp);
+	}
+	for (const member_type &m : _codegen->get_struct(s.id).member_list)
+		if (m.name == identifier)
+			return handled = true, sopt_parse_text("__sopt_this." + identifier, loc, &exp);
+	return true;
+}
+
+// sopt: obj.name(args) on an HLSL struct; '(' is next.
+bool reshadefx::parser::sopt_method_call(const std::string &name, const location &loc, expression &exp)
+{
+	const auto qualified = _sopt_struct_names.find(exp.type.struct_definition);
+	const auto methods = qualified == _sopt_struct_names.end() ? _sopt_methods.end() : _sopt_methods.find(qualified->second);
+	if (methods == _sopt_methods.end() || !methods->second.count(name))
+		return error(loc, 3088, "structures do not have methods"), false;
+	const std::string identifier = qualified->second.substr(2) + "::" + name;
+	const scoped_symbol symbol = find_symbol(identifier, { "::", 0, 0 }, true);
+	if (!expect('('))
+		return false;
+	std::vector<expression> arguments;
+	arguments.push_back(exp);
+	while (!peek(')'))
+	{
+		if (arguments.size() > 1 && !expect(','))
+			return false;
+		if (!parse_expression_assignment(arguments.emplace_back()))
+			return false;
+	}
+	if (!expect(')'))
+		return false;
+	// A method that changes its object needs an l-value: a call result (p.Unpack().Add(1)) goes through a copy
+	const bool changes = symbol.function == nullptr || symbol.function->parameter_list.empty() || symbol.function->parameter_list[0].type.has(type::q_out);
+	if (changes && (!exp.is_lvalue || exp.type.has(type::q_const)))
+	{
+		reshadefx::type type = exp.type;
+		type.qualifiers = 0;
+		const codegen::id temp = _codegen->define_variable(loc, type);
+		expression copy;
+		copy.reset_to_lvalue(loc, temp, type);
+		sopt_store(copy, _codegen->emit_load(exp));
+		arguments[0] = copy;
+	}
+	return sopt_emit_call(loc, identifier, symbol, arguments, exp, false);
+}
+
+// sopt: the call of a resolved function or intrinsic (moved out of parse_expression_unary unchanged, so an HLSL
+// method call obj.f(a) can call S::f(obj, a) with obj itself as the first argument).
+bool reshadefx::parser::sopt_emit_call(const reshadefx::location &location, const std::string &identifier, scoped_symbol symbol, std::vector<expression> &arguments, expression &exp, bool precise)
+{
+	// Try to resolve the call by searching through both function symbols and intrinsics
+	bool undeclared = !symbol.id, ambiguous = false;
+
+	// sopt: a template's instance for exactly these argument types (overload matching would truncate a float3 to
+	// an existing float instance)
+	if (sopt_hlsl && sopt_template_request(identifier, arguments))
+	{
+		error(location, 3004, "sopt: template '" + identifier + "' needs an instance (read again)");
+		return false;
+	}
+	if (!resolve_function_call(identifier, arguments, symbol.scope, symbol, ambiguous))
+	{
+		if (undeclared)
+			error(location, 3004, "undeclared identifier or no matching intrinsic overload for '" + identifier + '\'');
+		else if (ambiguous)
+			error(location, 3067, "ambiguous function call to '" + identifier + '\'');
+		else
+			error(location, 3013, "no matching function overload for '" + identifier + '\'');
+		return false;
+	}
+
+	assert(symbol.function != nullptr);
+
+	std::vector<expression> parameters(symbol.function->parameter_list.size());
+
+	// We need to allocate some temporary variables to pass in and load results from pointer parameters
+	for (size_t i = 0; i < arguments.size(); ++i)
+	{
+		const auto &param_type = symbol.function->parameter_list[i].type;
+
+		if (param_type.has(type::q_out) && (!arguments[i].is_lvalue || (arguments[i].type.has(type::q_const) && !arguments[i].type.is_object())))
+		{
+			error(arguments[i].location, 3025, "l-value specifies const object for an 'out' parameter");
+			return false;
+		}
+
+		if (arguments[i].type.components() > param_type.components())
+			warning(arguments[i].location, 3206, "implicit truncation of vector type");
+
+		if (symbol.op == symbol_type::function || param_type.has(type::q_out))
+		{
+			if (param_type.is_object() || param_type.has(type::q_groupshared) /* Special case for atomic intrinsics */)
+			{
+				if (arguments[i].type != param_type)
+				{
+					error(location, 3004, "no matching intrinsic overload for '" + identifier + '\'');
+					return false;
+				}
+
+				assert(arguments[i].is_lvalue);
+
+				// Do not shadow object or pointer parameters to function calls
+				size_t chain_index = 0;
+				const codegen::id access_chain = _codegen->emit_access_chain(arguments[i], chain_index);
+				parameters[i].reset_to_lvalue(arguments[i].location, access_chain, param_type);
+				assert(chain_index == arguments[i].chain.size());
+
+				// This is referencing a l-value, but want to avoid copying below
+				parameters[i].is_lvalue = false;
+			}
+			else
+			{
+				// All user-defined functions actually accept pointers as arguments, same applies to intrinsics with 'out' parameters
+				const codegen::id temp_variable = _codegen->define_variable(arguments[i].location, param_type);
+				parameters[i].reset_to_lvalue(arguments[i].location, temp_variable, param_type);
+			}
+		}
+		else
+		{
+			expression argument_exp = arguments[i];
+			argument_exp.add_cast_operation(param_type);
+			const codegen::id argument_value = _codegen->emit_load(argument_exp);
+			parameters[i].reset_to_rvalue(argument_exp.location, argument_value, param_type);
+
+			// Keep track of whether the parameter is a constant for code generation (this makes the expression invalid for all other uses)
+			parameters[i].is_constant = argument_exp.is_constant;
+		}
+	}
+
+	// Copy in parameters from the argument access chains to parameter variables
+	for (size_t i = 0; i < arguments.size(); ++i)
+	{
+		// Only do this for pointer parameters as discovered above
+		if (parameters[i].is_lvalue && parameters[i].type.has(type::q_in) && !parameters[i].type.is_object())
+		{
+			expression argument_exp = arguments[i];
+			argument_exp.add_cast_operation(parameters[i].type);
+			const codegen::id argument_value = _codegen->emit_load(argument_exp);
+			sopt_store(parameters[i], argument_value);
+		}
+	}
+
+	// Add remaining default arguments
+	for (size_t i = arguments.size(); i < parameters.size(); ++i)
+	{
+		assert(symbol.op == symbol_type::function);
+
+		const auto &param = symbol.function->parameter_list[i];
+		assert(param.has_default_value || !_errors.empty());
+
+		const codegen::id temp_variable = _codegen->define_variable(param.location, param.type);
+		parameters[i].reset_to_lvalue(param.location, temp_variable, param.type);
+
+		const codegen::id argument_value = _codegen->emit_constant(param.type, param.default_value);
+		sopt_store(parameters[i], argument_value);
+	}
+
+	if (precise)
+		symbol.type.qualifiers |= type::q_precise;
+
+	// Check if the call resolving found an intrinsic or function and invoke the corresponding code
+	const codegen::id result = (symbol.op == symbol_type::function) ?
+		_codegen->emit_call(location, symbol.id, symbol.type, parameters) :
+		_codegen->emit_call_intrinsic(location, symbol.id, symbol.type, parameters);
+
+	exp.reset_to_rvalue(location, result, symbol.type);
+
+	// Copy out parameters from parameter variables back to the argument access chains
+	for (size_t i = 0; i < arguments.size(); ++i)
+	{
+		// Only do this for pointer parameters as discovered above
+		if (parameters[i].is_lvalue && parameters[i].type.has(type::q_out) && !parameters[i].type.is_object())
+		{
+			expression argument_exp = parameters[i];
+			argument_exp.add_cast_operation(arguments[i].type);
+			const codegen::id argument_value = _codegen->emit_load(argument_exp);
+			sopt_store(arguments[i], argument_value);
+		}
+	}
+
+	if (_codegen->_current_function != nullptr && symbol.op == symbol_type::function)
+	{
+		// Calling a function makes the caller inherit all sampler and storage object references from the callee
+		if (!symbol.function->referenced_samplers.empty())
+		{
+			std::vector<codegen::id> referenced_samplers;
+			referenced_samplers.reserve(_codegen->_current_function->referenced_samplers.size() + symbol.function->referenced_samplers.size());
+			std::set_union(_codegen->_current_function->referenced_samplers.begin(), _codegen->_current_function->referenced_samplers.end(), symbol.function->referenced_samplers.begin(), symbol.function->referenced_samplers.end(), std::back_inserter(referenced_samplers));
+			_codegen->_current_function->referenced_samplers = std::move(referenced_samplers);
+		}
+		if (!symbol.function->referenced_storages.empty())
+		{
+			std::vector<codegen::id> referenced_storages;
+			referenced_storages.reserve(_codegen->_current_function->referenced_storages.size() + symbol.function->referenced_storages.size());
+			std::set_union(_codegen->_current_function->referenced_storages.begin(), _codegen->_current_function->referenced_storages.end(), symbol.function->referenced_storages.begin(), symbol.function->referenced_storages.end(), std::back_inserter(referenced_storages));
+			_codegen->_current_function->referenced_storages = std::move(referenced_storages);
+		}
+
+		// Add callee and all its function references to the callers function references
+		{
+			std::vector<codegen::id> referenced_functions;
+			std::set_union(_codegen->_current_function->referenced_functions.begin(), _codegen->_current_function->referenced_functions.end(), symbol.function->referenced_functions.begin(), symbol.function->referenced_functions.end(), std::back_inserter(referenced_functions));
+			const auto it = std::lower_bound(referenced_functions.begin(), referenced_functions.end(), symbol.id);
+			if (it == referenced_functions.end() || *it != symbol.id)
+				referenced_functions.insert(it, symbol.id);
+			_codegen->_current_function->referenced_functions = std::move(referenced_functions);
+		}
+	}
+	return true;
+}
+
+// sopt: every store the parser emits, noting one to the object of the HLSL struct method being parsed.
+void reshadefx::parser::sopt_store(const expression &chain, uint32_t value)
+{
+	if (!_sopt_this_struct.empty() && chain.base == find_symbol("__sopt_this").id)
+		_sopt_this_written = true;
+	_codegen->emit_store(chain, value);
+}
+
 bool reshadefx::parser::accept_type_class(type &type)
 {
 	type.rows = type.cols = 0;
@@ -210,6 +510,69 @@ bool reshadefx::parser::accept_type_class(type &type)
 			return true;
 		}
 	}
+
+	if (sopt_hlsl && (peek(tokenid::identifier) || peek(tokenid::reserved)))
+	{
+		// Resources and samplers as values (parameters, returns, locals, struct members): uint handles (_sopt_shapes)
+		const std::string w = _token_next.literal_as_string;
+		const bool sampler = w == "SamplerState" || w == "SamplerComparisonState" || w == "RaytracingAccelerationStructure";
+		if (sampler || sopt_resource_word(w))
+		{
+			const location loc = _token_next.location;
+			consume();
+			std::string element;
+			if (!sampler && accept('<') && !sopt_template_text(element))
+				return false;
+			sopt_resource res = sopt_resource_shape(w, element);
+			if (sampler)
+				res.kind = 's';
+			const uint32_t shape = sopt_handle_shape(res, loc);
+			if (shape == 0)
+				return false;
+			const unsigned int qualifiers = type.qualifiers;
+			type = {};
+			type.base = type::t_uint;
+			type.rows = 1;
+			type.cols = 1;
+			type.qualifiers = qualifiers;
+			type.struct_definition = shape;
+			return true;
+		}
+	}
+	if (sopt_hlsl && peek(tokenid::identifier))
+	{
+		// SM 6.0 64-bit integers (uint64_t, int64_t3): 32-bit stand-ins marked q_sopt_wide
+		const std::string w = _token_next.literal_as_string; // a copy: consume() replaces it
+		const bool u = w.rfind("uint64_t", 0) == 0, i = w.rfind("int64_t", 0) == 0;
+		const size_t len = u ? 8 : 7;
+		if ((u || i) && (w.size() == len || (w.size() == len + 1 && w[len] >= '1' && w[len] <= '4')))
+		{
+			consume();
+			const unsigned int qualifiers = type.qualifiers;
+			type = {};
+			type.base = u ? type::t_uint : type::t_int;
+			type.rows = w.size() == len ? 1 : w[len] - '0';
+			type.cols = 1;
+			type.qualifiers = qualifiers | type::q_sopt_wide;
+			return true;
+		}
+	}
+	if (sopt_hlsl && peek(tokenid::identifier))
+		if (const auto td = _sopt_typedefs.find(_token_next.literal_as_string); td != _sopt_typedefs.end())
+		{
+			backup();
+			consume();
+			if (peek(tokenid::colon_colon)) // Name::Value of a scoped enum, not the type
+			{
+				restore();
+				goto sopt_not_typedef;
+			}
+			const unsigned int qualifiers = type.qualifiers;
+			type = td->second;
+			type.qualifiers |= qualifiers;
+			return true;
+		}
+sopt_not_typedef:
 
 	if (peek(tokenid::identifier) || peek(tokenid::colon_colon))
 	{
@@ -577,6 +940,12 @@ bool reshadefx::parser::accept_type_qualifiers(type &type)
 {
 	unsigned int qualifiers = 0;
 
+	// sopt: HLSL matrix layout (row_major float4x4 m;): only how the matrix is stored, rows read the same; inline on a
+	// function (every HLSL function is inlined)
+	while (sopt_hlsl && peek(tokenid::reserved) && (_token_next.literal_as_string == "row_major" || _token_next.literal_as_string == "column_major" ||
+		_token_next.literal_as_string == "inline"))
+		consume();
+
 	// Storage
 	if (accept(tokenid::extern_))
 		qualifiers |= type::q_extern;
@@ -737,6 +1106,7 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 	location location = _token_next.location;
 
 	const bool precise = exp.type.has(type::q_precise);
+	std::vector<uint32_t> sopt_dims; // inner dimensions of the flattened array just named (parse_array_length)
 
 	// Check if a prefix operator exists
 	if (accept_unary_op())
@@ -771,7 +1141,7 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 			const codegen::id result = _codegen->emit_binary_op(location, op, exp.type, value, constant_one);
 
 			// The "++" and "--" operands modify the source variable, so store result back into it
-			_codegen->emit_store(exp, result);
+			sopt_store(exp, result);
 		}
 		else if (op != tokenid::plus) // Ignore "+" operator since it does not actually do anything
 		{
@@ -818,6 +1188,36 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 				// Check if the types already match, in which case there is nothing to do
 				if (exp.type == cast_type)
 					return true;
+
+				// sopt: (S)0, an HLSL struct with every member zero
+				if (sopt_hlsl && cast_type.is_struct() && !cast_type.is_array() && exp.is_constant && exp.type.is_scalar() && exp.constant.as_uint[0] == 0)
+				{
+					const codegen::id v = _codegen->define_variable(location, cast_type);
+					// every member zero, the members of a nested struct too
+					const auto zero_members = [&](const auto &self, const expression &object) -> void {
+						const std::vector<member_type> &members = _codegen->get_struct(object.type.struct_definition).member_list;
+						for (size_t m = 0; m < members.size(); ++m)
+						{
+							expression field = object;
+							field.add_member_access(static_cast<unsigned int>(m), members[m].type);
+							if (members[m].type.is_struct() && !members[m].type.is_array())
+							{
+								self(self, field);
+								continue;
+							}
+							constant zero = {};
+							if (members[m].type.is_array())
+								zero.array_data.resize(members[m].type.array_length);
+							sopt_store(field, _codegen->emit_constant(members[m].type, zero));
+						}
+					};
+					expression whole;
+					whole.reset_to_lvalue(location, v, cast_type);
+					zero_members(zero_members, whole);
+					exp.reset_to_lvalue(location, v, cast_type);
+					exp.reset_to_rvalue(location, _codegen->emit_load(exp), cast_type);
+					return true;
+				}
 
 				// Check if a cast between these types is valid
 				if (!type::rank(exp.type, cast_type))
@@ -871,6 +1271,20 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 				return false;
 			}
 
+			// sopt: HLSL nested braces are flattened ({ { 1, 2 }, { 3, 4 } } is { 1, 2, 3, 4 }, see sopt_fill)
+			if (sopt_hlsl && element_exp.type.is_bounded_array())
+			{
+				const expression nested = std::move(element_exp);
+				elements.pop_back();
+				for (unsigned int k = 0; k < nested.type.array_length; ++k)
+				{
+					expression &part = elements.emplace_back(nested);
+					part.add_constant_index_access(k);
+					is_constant &= part.is_constant;
+					composite_type = type::merge(composite_type, part.type);
+				}
+				continue;
+			}
 			if (element_exp.type.is_array())
 			{
 				error(element_exp.location, 3119, "arrays cannot be multi-dimensional");
@@ -1117,10 +1531,22 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 		if (!accept_symbol(identifier, symbol))
 			return false;
 
+		// sopt: inside an HLSL struct's method, its members and methods by their bare names (and 'this')
+		if (sopt_hlsl && !_sopt_this_struct.empty())
+		{
+			bool handled = false;
+			if (!sopt_this_member(identifier, symbol, location, exp, handled))
+				return false;
+			if (handled)
+				goto sopt_postfix;
+		}
+
 		// sopt: an HLSL resource access (texture.Sample(sampler, uv), buffer[i], rwtexture[id] = value, ...) and HLSL
 		// intrinsics named differently in ReShade FX (barriers, Interlocked*)
+		// (a resource read, or the resource as a value, unless a numeric variable of that name hides it)
 		const sopt_resource *sopt_res = nullptr;
-		if (sopt_hlsl && (peek('.') || peek('[')))
+		if (sopt_hlsl && !(identifier == _sopt_raw_name && !peek('.') && !peek('[')) &&
+			!(symbol.id && symbol.op == symbol_type::variable && symbol.type.is_numeric()))
 			for (const auto &r : _sopt_resources)
 				if (r.name == identifier)
 					sopt_res = &r;
@@ -1128,6 +1554,16 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 		{
 			if (!sopt_hlsl_resource_access(*sopt_res, location, exp))
 				return false;
+		}
+		else if (sopt_hlsl && !symbol.id && _sopt_sampler_names.count(identifier) != 0)
+		{
+			// a sampler state (or an element of an array of them) as a value: a handle
+			sopt_resource sampler;
+			sampler.kind = 's';
+			const uint32_t shape = sopt_handle_shape(sampler, location);
+			if (shape == 0 || !sopt_skip_brackets())
+				return false;
+			sopt_handle_value(shape, location, exp);
 		}
 		else if (sopt_hlsl && !symbol.id && peek('(') && sopt_hlsl_intrinsic_name(identifier))
 		{
@@ -1168,163 +1604,16 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 				return false;
 
 			// Function calls can only be made from within functions
+			if (!_codegen->is_in_function() && !symbol.id && sopt_fold_constant_call(identifier, arguments, exp))
+				goto sopt_postfix; // swizzles and the like still apply
 			if (!_codegen->is_in_function())
 			{
 				error(location, 3005, "invalid function call outside of a function");
 				return false;
 			}
 
-			// Try to resolve the call by searching through both function symbols and intrinsics
-			bool undeclared = !symbol.id, ambiguous = false;
-
-			if (!resolve_function_call(identifier, arguments, symbol.scope, symbol, ambiguous))
-			{
-				if (undeclared)
-					error(location, 3004, "undeclared identifier or no matching intrinsic overload for '" + identifier + '\'');
-				else if (ambiguous)
-					error(location, 3067, "ambiguous function call to '" + identifier + '\'');
-				else
-					error(location, 3013, "no matching function overload for '" + identifier + '\'');
+			if (!sopt_emit_call(location, identifier, symbol, arguments, exp, precise))
 				return false;
-			}
-
-			assert(symbol.function != nullptr);
-
-			std::vector<expression> parameters(symbol.function->parameter_list.size());
-
-			// We need to allocate some temporary variables to pass in and load results from pointer parameters
-			for (size_t i = 0; i < arguments.size(); ++i)
-			{
-				const auto &param_type = symbol.function->parameter_list[i].type;
-
-				if (param_type.has(type::q_out) && (!arguments[i].is_lvalue || (arguments[i].type.has(type::q_const) && !arguments[i].type.is_object())))
-				{
-					error(arguments[i].location, 3025, "l-value specifies const object for an 'out' parameter");
-					return false;
-				}
-
-				if (arguments[i].type.components() > param_type.components())
-					warning(arguments[i].location, 3206, "implicit truncation of vector type");
-
-				if (symbol.op == symbol_type::function || param_type.has(type::q_out))
-				{
-					if (param_type.is_object() || param_type.has(type::q_groupshared) /* Special case for atomic intrinsics */)
-					{
-						if (arguments[i].type != param_type)
-						{
-							error(location, 3004, "no matching intrinsic overload for '" + identifier + '\'');
-							return false;
-						}
-
-						assert(arguments[i].is_lvalue);
-
-						// Do not shadow object or pointer parameters to function calls
-						size_t chain_index = 0;
-						const codegen::id access_chain = _codegen->emit_access_chain(arguments[i], chain_index);
-						parameters[i].reset_to_lvalue(arguments[i].location, access_chain, param_type);
-						assert(chain_index == arguments[i].chain.size());
-
-						// This is referencing a l-value, but want to avoid copying below
-						parameters[i].is_lvalue = false;
-					}
-					else
-					{
-						// All user-defined functions actually accept pointers as arguments, same applies to intrinsics with 'out' parameters
-						const codegen::id temp_variable = _codegen->define_variable(arguments[i].location, param_type);
-						parameters[i].reset_to_lvalue(arguments[i].location, temp_variable, param_type);
-					}
-				}
-				else
-				{
-					expression argument_exp = arguments[i];
-					argument_exp.add_cast_operation(param_type);
-					const codegen::id argument_value = _codegen->emit_load(argument_exp);
-					parameters[i].reset_to_rvalue(argument_exp.location, argument_value, param_type);
-
-					// Keep track of whether the parameter is a constant for code generation (this makes the expression invalid for all other uses)
-					parameters[i].is_constant = argument_exp.is_constant;
-				}
-			}
-
-			// Copy in parameters from the argument access chains to parameter variables
-			for (size_t i = 0; i < arguments.size(); ++i)
-			{
-				// Only do this for pointer parameters as discovered above
-				if (parameters[i].is_lvalue && parameters[i].type.has(type::q_in) && !parameters[i].type.is_object())
-				{
-					expression argument_exp = arguments[i];
-					argument_exp.add_cast_operation(parameters[i].type);
-					const codegen::id argument_value = _codegen->emit_load(argument_exp);
-					_codegen->emit_store(parameters[i], argument_value);
-				}
-			}
-
-			// Add remaining default arguments
-			for (size_t i = arguments.size(); i < parameters.size(); ++i)
-			{
-				assert(symbol.op == symbol_type::function);
-
-				const auto &param = symbol.function->parameter_list[i];
-				assert(param.has_default_value || !_errors.empty());
-
-				const codegen::id temp_variable = _codegen->define_variable(param.location, param.type);
-				parameters[i].reset_to_lvalue(param.location, temp_variable, param.type);
-
-				const codegen::id argument_value = _codegen->emit_constant(param.type, param.default_value);
-				_codegen->emit_store(parameters[i], argument_value);
-			}
-
-			if (precise)
-				symbol.type.qualifiers |= type::q_precise;
-
-			// Check if the call resolving found an intrinsic or function and invoke the corresponding code
-			const codegen::id result = (symbol.op == symbol_type::function) ?
-				_codegen->emit_call(location, symbol.id, symbol.type, parameters) :
-				_codegen->emit_call_intrinsic(location, symbol.id, symbol.type, parameters);
-
-			exp.reset_to_rvalue(location, result, symbol.type);
-
-			// Copy out parameters from parameter variables back to the argument access chains
-			for (size_t i = 0; i < arguments.size(); ++i)
-			{
-				// Only do this for pointer parameters as discovered above
-				if (parameters[i].is_lvalue && parameters[i].type.has(type::q_out) && !parameters[i].type.is_object())
-				{
-					expression argument_exp = parameters[i];
-					argument_exp.add_cast_operation(arguments[i].type);
-					const codegen::id argument_value = _codegen->emit_load(argument_exp);
-					_codegen->emit_store(arguments[i], argument_value);
-				}
-			}
-
-			if (_codegen->_current_function != nullptr && symbol.op == symbol_type::function)
-			{
-				// Calling a function makes the caller inherit all sampler and storage object references from the callee
-				if (!symbol.function->referenced_samplers.empty())
-				{
-					std::vector<codegen::id> referenced_samplers;
-					referenced_samplers.reserve(_codegen->_current_function->referenced_samplers.size() + symbol.function->referenced_samplers.size());
-					std::set_union(_codegen->_current_function->referenced_samplers.begin(), _codegen->_current_function->referenced_samplers.end(), symbol.function->referenced_samplers.begin(), symbol.function->referenced_samplers.end(), std::back_inserter(referenced_samplers));
-					_codegen->_current_function->referenced_samplers = std::move(referenced_samplers);
-				}
-				if (!symbol.function->referenced_storages.empty())
-				{
-					std::vector<codegen::id> referenced_storages;
-					referenced_storages.reserve(_codegen->_current_function->referenced_storages.size() + symbol.function->referenced_storages.size());
-					std::set_union(_codegen->_current_function->referenced_storages.begin(), _codegen->_current_function->referenced_storages.end(), symbol.function->referenced_storages.begin(), symbol.function->referenced_storages.end(), std::back_inserter(referenced_storages));
-					_codegen->_current_function->referenced_storages = std::move(referenced_storages);
-				}
-
-				// Add callee and all its function references to the callers function references
-				{
-					std::vector<codegen::id> referenced_functions;
-					std::set_union(_codegen->_current_function->referenced_functions.begin(), _codegen->_current_function->referenced_functions.end(), symbol.function->referenced_functions.begin(), symbol.function->referenced_functions.end(), std::back_inserter(referenced_functions));
-					const auto it = std::lower_bound(referenced_functions.begin(), referenced_functions.end(), symbol.id);
-					if (it == referenced_functions.end() || *it != symbol.id)
-						referenced_functions.insert(it, symbol.id);
-					_codegen->_current_function->referenced_functions = std::move(referenced_functions);
-				}
-			}
 		}
 		else if (symbol.op == symbol_type::invalid)
 		{
@@ -1337,6 +1626,7 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 			assert(symbol.id != 0);
 			// Simply return the pointer to the variable, dereferencing is done on site where necessary
 			exp.reset_to_lvalue(location, symbol.id, symbol.type);
+			sopt_dims = symbol.sopt_dims;
 
 			if (_codegen->_current_function != nullptr &&
 				symbol.scope.level == symbol.scope.namespace_level &&
@@ -1362,6 +1652,7 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 		{
 			// Constants are loaded into the access chain
 			exp.reset_to_rvalue_constant(location, symbol.constant, symbol.type);
+			sopt_dims = symbol.sopt_dims;
 		}
 		else if (symbol.op == symbol_type::sopt_named)
 		{
@@ -1392,9 +1683,27 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 		}
 	}
 
+sopt_postfix:
 	while (!peek(tokenid::end_of_file))
 	{
 		location = _token_next.location;
+		const std::vector<uint32_t> dims = std::move(sopt_dims); // only for an index right after the name
+		sopt_dims.clear();
+
+		// sopt: a method or index on a resource handle (a parameter, return value, local or struct member)
+		if (sopt_hlsl && exp.type.base == type::t_uint && exp.type.struct_definition != 0 && !exp.type.is_array() &&
+			exp.type.struct_definition <= _sopt_shapes.size() && (peek('.') || peek('[')))
+		{
+			const sopt_resource res = _sopt_shapes[exp.type.struct_definition - 1];
+			if (res.kind == 's')
+			{
+				error(location, 3000, "sopt: a method of a sampler state");
+				return false;
+			}
+			if (!sopt_hlsl_resource_access(res, location, exp))
+				return false;
+			continue;
+		}
 
 		// Check if a postfix operator exists
 		if (accept_postfix_op())
@@ -1418,7 +1727,7 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 			const codegen::id result = _codegen->emit_binary_op(location, _token.id, exp.type, value, constant_one);
 
 			// The "++" and "--" operands modify the source variable, so store result back into it
-			_codegen->emit_store(exp, result);
+			sopt_store(exp, result);
 
 			// All postfix operators return a r-value rather than a l-value to the variable
 			exp.reset_to_rvalue(location, value, exp.type);
@@ -1431,6 +1740,13 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 			location = std::move(_token.location);
 			const std::string subscript = std::move(_token.literal_as_string);
 
+			// sopt: an HLSL 2021 method call obj.f(a): S::f(copy of obj, a), the copy written back
+			if (sopt_hlsl && peek('(') && exp.type.is_struct() && !exp.type.is_array())
+			{
+				if (!sopt_method_call(subscript, location, exp))
+					return false;
+				continue;
+			}
 			if (accept('(')) // Methods (function calls on types) are not supported right now
 			{
 				// sopt: GLSL array.length(): the array's length, a constant int
@@ -1558,6 +1874,7 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 
 				// Add field index to current access chain
 				exp.add_member_access(static_cast<unsigned int>(member_index), member_list[member_index].type);
+				sopt_dims = member_list[member_index].sopt_dims;
 			}
 			else if (exp.type.is_scalar())
 			{
@@ -1615,6 +1932,40 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 			{
 				error(index_exp.location, 3120, "invalid type for index - index must be an integer scalar");
 				return false;
+			}
+
+			// sopt: a[i][j] of a flattened multi-dimensional array reads a[i * M + j]
+			for (size_t d = 0; d < dims.size() && exp.type.is_array(); ++d)
+			{
+				expression inner;
+				if (!peek('['))
+				{
+					error(location, 3000, "sopt: a row of a multi-dimensional array used as a value");
+					return false;
+				}
+				consume();
+				if (!parse_expression(inner) || !expect(']'))
+					return false;
+				if (!inner.type.is_scalar() || !inner.type.is_integral())
+				{
+					error(inner.location, 3120, "invalid type for index - index must be an integer scalar");
+					return false;
+				}
+				const type uint_type = { type::t_uint, 1, 1 };
+				index_exp.add_cast_operation(uint_type);
+				inner.add_cast_operation(uint_type);
+				if (index_exp.is_constant && inner.is_constant)
+				{
+					index_exp.reset_to_rvalue_constant(index_exp.location, index_exp.constant.as_uint[0] * dims[d] + inner.constant.as_uint[0]);
+				}
+				else
+				{
+					const codegen::id scaled = _codegen->emit_binary_op(location, tokenid::star, uint_type, uint_type,
+						_codegen->emit_load(index_exp), _codegen->emit_constant(uint_type, dims[d]));
+					const codegen::id sum = _codegen->emit_binary_op(location, tokenid::plus, uint_type, uint_type,
+						scaled, _codegen->emit_load(inner));
+					index_exp.reset_to_rvalue(index_exp.location, sum, uint_type);
+				}
 			}
 
 			// Add index expression to current access chain
@@ -1990,7 +2341,7 @@ bool reshadefx::parser::parse_expression_assignment(expression &lhs_exp)
 				return false;
 			product.add_cast_operation(lhs_exp.type);
 			const codegen::id product_value = _codegen->emit_load(product);
-			_codegen->emit_store(lhs_exp, product_value);
+			sopt_store(lhs_exp, product_value);
 			lhs_exp.reset_to_rvalue(lhs_exp.location, product_value, lhs_exp.type);
 			return true;
 		}
@@ -2026,7 +2377,7 @@ bool reshadefx::parser::parse_expression_assignment(expression &lhs_exp)
 		}
 
 		// Write result back to variable
-		_codegen->emit_store(lhs_exp, result_value);
+		sopt_store(lhs_exp, result_value);
 
 		// Return the result value since you can write assignments within expressions
 		lhs_exp.reset_to_rvalue(lhs_exp.location, result_value, lhs_exp.type);

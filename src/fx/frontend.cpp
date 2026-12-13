@@ -199,6 +199,85 @@ std::vector<fs::path> folderIncludePaths(const fs::path& file) {
   return dirs;
 }
 
+// Plain HLSL without a main (and no --entry): the pixel and compute shader entry points, found by their signature
+// (owner, 2026-12-12; D3D12 samples name them PSMain / CSMain): a function returning ": SV_Target", one returning a
+// struct with an SV_Target member, or one after [numthreads(...)]. Vertex shaders are not searched (as with main).
+static std::set<std::string> hlslEntries(const std::string& s) {
+  const auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+  const auto skipBack = [&](size_t i) {  // last non-space before i, npos if none
+    while (i > 0 && std::isspace(static_cast<unsigned char>(s[i - 1]))) --i;
+    return i == 0 ? std::string::npos : i - 1;
+  };
+  const auto wordBefore = [&](size_t i) {  // the identifier ending at s[i]
+    size_t b = i + 1;
+    while (b > 0 && ident(s[b - 1])) --b;
+    return s.substr(b, i + 1 - b);
+  };
+  // The name of the function whose parameter list closes at s[close].
+  const auto nameOf = [&](size_t close) -> std::string {
+    int depth = 0;
+    for (size_t i = close + 1; i-- > 0;) {
+      depth += s[i] == ')' ? 1 : s[i] == '(' ? -1 : 0;
+      if (depth == 0) {
+        const size_t e = skipBack(i);
+        return e == std::string::npos || !ident(s[e]) ? std::string() : wordBefore(e);
+      }
+    }
+    return {};
+  };
+  std::set<std::string> entries, outStructs;
+  const auto lower = [](std::string t) {
+    for (char& c : t) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return t;
+  };
+  const std::string ls = lower(s);
+  for (size_t p = ls.find("sv_target"); p != std::string::npos; p = ls.find("sv_target", p + 1)) {
+    const size_t colon = skipBack(p);
+    if (colon == std::string::npos || s[colon] != ':') continue;
+    const size_t before = skipBack(colon);
+    if (before == std::string::npos) continue;
+    if (s[before] == ')') {
+      if (const std::string n = nameOf(before); !n.empty()) entries.insert(n);
+    } else if (const size_t st = ls.rfind("struct", p); st != std::string::npos && s.find('}', st) > p) {
+      size_t b = st + 6;  // a member of "struct Name { ... }"
+      while (b < s.size() && std::isspace(static_cast<unsigned char>(s[b]))) ++b;
+      size_t e = b;
+      while (e < s.size() && ident(s[e])) ++e;
+      if (e > b) outStructs.insert(s.substr(b, e - b));
+    }
+  }
+  // Functions returning such a struct: "Name f(".
+  for (const std::string& t : outStructs)
+    for (size_t p = s.find(t); p != std::string::npos; p = s.find(t, p + 1)) {
+      if ((p > 0 && ident(s[p - 1])) || p + t.size() >= s.size() || !std::isspace(static_cast<unsigned char>(s[p + t.size()])))
+        continue;
+      size_t b = p + t.size();
+      while (b < s.size() && std::isspace(static_cast<unsigned char>(s[b]))) ++b;
+      size_t e = b;
+      while (e < s.size() && ident(s[e])) ++e;
+      size_t q = e;
+      while (q < s.size() && std::isspace(static_cast<unsigned char>(s[q]))) ++q;
+      if (e > b && q < s.size() && s[q] == '(') entries.insert(s.substr(b, e - b));
+    }
+  for (size_t p = ls.find("numthreads"); p != std::string::npos; p = ls.find("numthreads", p + 1)) {
+    if (const size_t o = skipBack(p); o == std::string::npos || s[o] != '[') continue;
+    const size_t open = s.find('(', p);
+    if (open == std::string::npos) continue;
+    size_t q = s.find(']', open);
+    while (q != std::string::npos) {  // more attributes ([RootSignature(...)], [WaveSize(32)])
+      ++q;
+      while (q < s.size() && std::isspace(static_cast<unsigned char>(s[q]))) ++q;
+      if (q >= s.size() || s[q] != '[') break;
+      q = s.find(']', q);
+    }
+    const size_t close = q == std::string::npos ? q : s.find('(', q);  // the parameter list after the return type
+    if (close == std::string::npos) continue;
+    const size_t e = skipBack(close);
+    if (e != std::string::npos && ident(s[e])) entries.insert(wordBefore(e));
+  }
+  return entries;
+}
+
 std::unique_ptr<Effect> loadEffect(const fs::path& path, const LoadOptions& opt,
                                    std::string& errors) {
   reshadefx::preprocessor pp;
@@ -257,17 +336,30 @@ std::unique_ptr<Effect> loadEffect(const fs::path& path, const LoadOptions& opt,
   }
   auto fx = std::make_unique<Effect>();
   fx->path = path;
-  fx->cg = std::make_unique<Codegen>();
-  reshadefx::parser parser;
-  parser.sopt_named_expressions = opt.bufferSymbolic && opt.namedExpressions;
-  parser.sopt_hlsl = opt.hlsl && !opt.glsl;
-  parser.sopt_glsl = opt.glsl;
-  parser.sopt_hlsl_entry = opt.entry;
   const std::string source = opt.glsl ? glslMoveCallers(pp.output()) : pp.output();
-  if (!parser.parse(source, fx->cg.get())) {
-    errors = pp.errors() + parser.errors();
-    return nullptr;
+  // HLSL template functions: each parse notes the instances its calls need; the file is read again with them (an
+  // instance may call another template, so a few rounds).
+  std::set<std::string> instances;
+  std::unique_ptr<reshadefx::parser> last;
+  for (int round = 0;; ++round) {
+    fx->cg = std::make_unique<Codegen>();
+    last = std::make_unique<reshadefx::parser>();
+    reshadefx::parser& parser = *last;
+    parser.sopt_named_expressions = opt.bufferSymbolic && opt.namedExpressions;
+    parser.sopt_hlsl = opt.hlsl && !opt.glsl;
+    parser.sopt_glsl = opt.glsl;
+    parser.sopt_hlsl_entry = opt.entry;
+    parser.sopt_template_instances = instances;
+    if (parser.sopt_hlsl && opt.entry == "main" && !std::regex_search(source, std::regex(R"(\bmain\s*\()")))
+      parser.sopt_hlsl_entries = hlslEntries(source);
+    if (parser.parse(source, fx->cg.get())) break;
+    if (parser.sopt_template_needed.empty() || round == 8) {
+      errors = pp.errors() + parser.errors();
+      return nullptr;
+    }
+    instances.insert(parser.sopt_template_needed.begin(), parser.sopt_template_needed.end());
   }
+  const reshadefx::parser& parser = *last;
   mapLines(source, fx->ppLines);
   for (const auto& [k, v] : pp.used_macro_definitions()) fx->userMacros[k] = v;
   fx->symbolic = opt.symbolic;
@@ -277,6 +369,8 @@ std::unique_ptr<Effect> loadEffect(const fs::path& path, const LoadOptions& opt,
   fx->hlsl = opt.hlsl || opt.glsl;
   fx->glsl = opt.glsl;
   fx->hlslFetchNames.insert(parser.sopt_hlsl_fetch_names.begin(), parser.sopt_hlsl_fetch_names.end());
+  fx->templateSpans = parser.sopt_template_spans;
+  fx->hlslArrays = parser.sopt_hlsl_array_dims;
   fx->hlslBuffers.insert(parser.sopt_hlsl_buffer_names.begin(), parser.sopt_hlsl_buffer_names.end());
   for (const auto& [name, m] : pp.sopt_macros()) {
     if (!m.is_function_like) {
@@ -476,6 +570,8 @@ size_t closeOf(const std::string& t, size_t open) {
 // Plain HLSL resources whose elements are read as Name[index] (set while extracting from an
 // HLSL effect, see Extractor): such reads are fetches too.
 thread_local const std::set<std::string>* tlBracketFetches = nullptr;
+// Plain HLSL resource arrays and their brackets: Name[i].Sample(...) / Name[i][index] are fetches of an element.
+thread_local const std::map<std::string, unsigned>* tlArrayFetches = nullptr;
 // GLSL texture lookups (texture(s, uv), texelFetch(...), ...): set while extracting from GLSL.
 thread_local bool tlGlslFetches = false;
 // Function-like macros whose whole body is one texture fetch (getColor(uv) = tex2Dlod(...)): set while extracting.
@@ -486,7 +582,18 @@ size_t fetchOpen(const std::string& t, size_t i) {
     return std::string::npos;
   size_t j = i;
   while (j < t.size() && isIdent(t[j])) ++j;
-  if (tlMacroFetches && tlMacroFetches->count(t.substr(i, j - i))) {
+  const std::string name = t.substr(i, j - i);
+  const auto array = tlArrayFetches ? tlArrayFetches->find(name) : std::map<std::string, unsigned>::const_iterator();
+  if (tlArrayFetches && array != tlArrayFetches->end())
+    for (unsigned d = 0; d < array->second; ++d) {  // the element index stays in the fetch's text
+      while (j < t.size() && (t[j] == ' ' || t[j] == '\t')) ++j;
+      if (j >= t.size() || t[j] != '[') return std::string::npos;
+      for (int depth = 0; j < t.size(); ++j)
+        if (t[j] == '[') ++depth;
+        else if (t[j] == ']' && --depth == 0) break;
+      if (j++ >= t.size()) return std::string::npos;
+    }
+  if (tlMacroFetches && tlMacroFetches->count(name)) {
     size_t k = j;
     while (k < t.size() && (t[k] == ' ' || t[k] == '\t')) ++k;
     return k < t.size() && t[k] == '(' ? k : std::string::npos;
@@ -504,7 +611,7 @@ size_t fetchOpen(const std::string& t, size_t i) {
       return k < t.size() && t[k] == '(' ? k : std::string::npos;
     }
   }
-  if (!fx && tlBracketFetches && tlBracketFetches->count(t.substr(i, j - i))) {
+  if (!fx && tlBracketFetches && tlBracketFetches->count(name)) {
     size_t k = j;
     while (k < t.size() && (t[k] == ' ' || t[k] == '\t')) ++k;
     if (k < t.size() && t[k] == '[') return k;
@@ -1085,6 +1192,7 @@ class Extractor {
  public:
   ~Extractor() {
     tlBracketFetches = nullptr;
+    tlArrayFetches = nullptr;
     tlGlslFetches = false;
     tlMacroFetches = nullptr;
   }
@@ -1110,6 +1218,7 @@ class Extractor {
   }
   Extractor(const Effect& fx, const RegionOptions& opt) : fx_(fx), cg_(*fx.cg), opt_(opt) {
     tlBracketFetches = fx.hlsl ? &fx.hlslFetchNames : nullptr;
+    tlArrayFetches = fx.hlsl ? &fx.hlslArrays : nullptr;
     tlGlslFetches = fx.glsl;
     // A fixed macro that is one fetch (owner, 2026-10-26: getColor, GetLod, getColorSampler ...) reads as a fetch: the
     // input keeps the macro call (so one defined inside #if needs no guard). Also one that is such a macro
@@ -1548,6 +1657,14 @@ Extractor::Leaf& Extractor::leafOf(const Value& v, size_t& vecStart) {
   const Variable* var = nullptr;
   if (auto it = cg_.variables.find(v.base); it != cg_.variables.end()) var = &it->second;
   if (!var) throw Unsupported("load of a non-variable");
+  bool wide = var->type.has(reshadefx::type::q_sopt_wide);  // HLSL 64-bit integers are read as 32 bits
+  for (const auto& op : v.chain) wide = wide || op.from.has(reshadefx::type::q_sopt_wide) || op.to.has(reshadefx::type::q_sopt_wide);
+  if (wide) throw Unsupported("64-bit integer");
+  bool flat = var->type.has(reshadefx::type::q_sopt_flat);  // HLSL a[i][j], flattened: its text would be a[i * M + j]
+  for (const auto& op : v.chain) flat = flat || op.from.has(reshadefx::type::q_sopt_flat);
+  if (flat) throw Unsupported("multi-dimensional array");
+  if (fx_.hlsl && var->type.base == reshadefx::type::t_uint && var->type.struct_definition != 0)
+    throw Unsupported("resource handle");  // an HLSL texture / buffer / sampler as a value (parser: _sopt_shapes)
   std::string text = varText(v.base);
   std::string semantic;
   reshadefx::type t = var->type;
@@ -4914,13 +5031,41 @@ void Extractor::mapCalls(const Statement& s, const std::string& text) {
     const Function* f = cg_.function(cg_.values.at(calls[c].second));
     if (!f) return;
     const std::string& name = f->name;
-    if (text.compare(i, name.size(), name) != 0 || (i > 0 && (isIdent(text[i - 1]) || text[i - 1] == '.'))) continue;
+    // An HLSL struct method (the parser's __sopt_this first parameter): obj.f(a), the object belongs to the call.
+    const auto self = f->params.empty() ? cg_.variables.end() : cg_.variables.find(f->params[0]);
+    const bool method = self != cg_.variables.end() && self->second.name == "__sopt_this";
+    if (text.compare(i, name.size(), name) != 0 || (i > 0 && (isIdent(text[i - 1]) || (text[i - 1] == '.' && !method))))
+      continue;
     size_t j = text.find_first_not_of(" \t", i + name.size());
     if (j == std::string::npos || text[j] != '(') continue;
     size_t start = i;  // a namespace in front belongs to the call (ReShade::GetLinearizedDepth)
     while (start >= 2 && text.compare(start - 2, 2, "::") == 0) {
       start -= 2;
       while (start > 0 && isIdent(text[start - 1])) --start;
+    }
+    if (method && start > 0 && text[start - 1] == '.') {
+      // The object: names, members, indices and calls before the '.' (sh.C[0].f(), p.Unpack().f())
+      --start;
+      for (;;) {
+        if (start > 0 && (text[start - 1] == ')' || text[start - 1] == ']')) {
+          int d = 0;
+          while (start > 0) {
+            const char ch = text[--start];
+            d += ch == ')' || ch == ']' ? 1 : ch == '(' || ch == '[' ? -1 : 0;
+            if (d == 0) break;
+          }
+          continue;  // the name or object before a call's or index's bracket
+        } else if (start > 0 && isIdent(text[start - 1])) {
+          while (start > 0 && isIdent(text[start - 1])) --start;
+        } else {
+          break;
+        }
+        if (start > 0 && text[start - 1] == '.') --start;
+        else if (start >= 2 && text.compare(start - 2, 2, "::") == 0) start -= 2;
+        else break;
+      }
+    } else if (method) {
+      continue;  // a method called by its bare name inside another method: no object in the text
     }
     int depth = 0;
     size_t k = j;
@@ -5449,6 +5594,15 @@ std::vector<Region> extractRegions(const Effect& fx, const Effect* alt, const Re
                       ", dividend " + (d.compileTime ? "compile-time" : d.proven ? "proven" : "unknown"),
                   d.file, d.line);
   std::vector<Region> regions = Extractor(fx, opt).run(skipped);
+  // A template function's text serves every instance: a variant checked for one type may be wrong for another.
+  std::erase_if(regions, [&](const Region& r) {
+    for (const auto& [file, a, b] : fx.templateSpans)
+      if (file == r.file && r.line <= b && r.lastLine >= a) {
+        skipped.add("inside a template", r.file, r.line);
+        return true;
+      }
+    return false;
+  });
   if (!alt) return regions;
   SkipCount ignored;
   const std::vector<Region> other = Extractor(*alt, opt).run(ignored);

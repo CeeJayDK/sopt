@@ -31,6 +31,7 @@ namespace reshadefx
 		reshadefx::location location;
 		bool has_default_value = false;
 		reshadefx::constant default_value = {};
+		std::vector<uint32_t> sopt_dims; // sopt: the inner dimensions of a flattened multi-dimensional array
 	};
 
 	/// <summary>

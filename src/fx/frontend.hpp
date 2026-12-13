@@ -59,6 +59,8 @@ struct Effect {
   // Plain HLSL: resources read as Name[index] (textures, buffers, RW textures / buffers), and
   // which of them are buffers.
   std::set<std::string> hlslFetchNames, hlslBuffers;
+  std::map<std::string, unsigned> hlslArrays;  // resource arrays (bindless) -> brackets before the element's method
+  std::vector<std::tuple<std::string, uint32_t, uint32_t>> templateSpans;  // HLSL template functions (no variants)
   // Object-like macros' replacement lists (for source lines that use BUFFER_SCREEN_SIZE etc.).
   std::map<std::string, std::string> objectMacros;
   // Function-like macros: parameters and replacement list (parameters by name; none with # or ##).

@@ -1026,7 +1026,7 @@ int main(int argc, char** argv) {
     char buf[512];
     std::snprintf(buf, sizeof(buf),
                   "%s %s t%g b%d l%g x%d a%d L%d s%d c%d td%d tp%d bb%d sl%d sc%d pf%d n%u seed%u ap%d "
-                  "lf%zx mb%llu of%d q%u ct%g st%g sm%u sh%d rg%d fc%d fm%d ks%d fr%d se%u te%d ts%d tp%u rf%u ns%d pa%d eu%d jp%d cp%d np%d br%d ka%d bp%d",
+                  "lf%zx mb%llu of%d q%u ct%g st%g sm%u sh%d rg%d fc%d fm%d ks%d fr%d se%u te%d ts%d tp%u rf%u ns%d pa%d eu%d jp%d cp%d np%d br%d ka%d bp%d om%s",
                   SOPT_VERSION, opt.search.model ? std::string(opt.search.model->name).c_str() : "?",
                   opt.search.timeLimitSec, opt.search.bits ? 1 : 0, opt.loose, opt.exactRule ? 1 : 0,
                   opt.accuracyVariants ? 1 : 0, opt.library ? 1 : 0, opt.subtrees ? 1 : 0, opt.cuts ? 1 : 0,
@@ -1039,7 +1039,8 @@ int main(int argc, char** argv) {
                   static_cast<unsigned>(opt.seeds), opt.search.tdEnd ? 1 : 0, opt.search.tdSpread ? 1 : 0,
                   static_cast<unsigned>(opt.search.tdPairs), static_cast<unsigned>(opt.refine), opt.noiseShare ? 1 : 0, opt.partsAlways ? 1 : 0, opt.exactUndefined ? 1 : 0,
                   opt.jumpPoints ? 1 : 0, opt.cancelPoints ? 1 : 0, opt.noiseParts ? 1 : 0,
-                  opt.boundRecheck ? 1 : 0, opt.keepAccepted ? 1 : 0, opt.search.boundProfiles ? 1 : 0);
+                  opt.boundRecheck ? 1 : 0, opt.keepAccepted ? 1 : 0, opt.search.boundProfiles ? 1 : 0,
+                  opt.search.order ? std::string(opt.search.order->name).c_str() : "default");
     optionsKey = buf;
   }
   using fx::CacheEntry;

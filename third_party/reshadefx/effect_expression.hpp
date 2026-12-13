@@ -65,6 +65,8 @@ namespace reshadefx
 			q_noperspective = 1 << 11,
 			q_centroid = 1 << 12,
 			q_nointerpolation = 1 << 13,
+			q_sopt_flat = 1 << 7, // sopt (HLSL): a multi-dimensional array, flattened (T a[N][M] is T a[N * M])
+			q_sopt_wide = 1 << 9, // sopt (HLSL): a 64-bit integer read as 32 bits (enough to parse; no region reads it)
 		};
 
 		/// <summary>

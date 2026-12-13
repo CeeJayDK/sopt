@@ -30,6 +30,7 @@ bool reshadefx::parser::parse(std::string source, codegen *backend)
 {
 	_lexer = new lexer(std::move(source));
 	_lexer->sopt_glsl = sopt_glsl;
+	_lexer->sopt_hlsl = sopt_hlsl;
 	_codegen = backend;
 
 	consume();
@@ -77,6 +78,25 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 
 		if (!expect(')'))
 			return false;
+	}
+
+	// sopt: HLSL 2021 templates (template<typename T> T sqr(T a) { ... })
+	if (sopt_hlsl && peek(tokenid::reserved) && _token_next.literal_as_string == "template")
+		return parse_success = sopt_template_declaration(), true;
+
+	// sopt: HLSL enums
+	if (sopt_hlsl && peek(tokenid::reserved) && _token_next.literal_as_string == "enum")
+		return parse_success = sopt_enum_declaration(), true;
+
+	// sopt: HLSL "typedef T name;" at file scope (FidelityFX, Jolt): name reads as T from here on
+	if (sopt_hlsl && peek(tokenid::reserved) && _token_next.literal_as_string == "typedef")
+	{
+		consume();
+		type t = {};
+		if (!parse_type(t) || !expect(tokenid::identifier))
+			return false;
+		_sopt_typedefs[_token.literal_as_string] = t;
+		return expect(';');
 	}
 
 	if (accept(tokenid::namespace_))
@@ -205,12 +225,21 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 			else
 			{
 				warning(_token.location, 0, "unknown attribute '" + attribute + "'");
+				// sopt: skip its arguments ([RootSignature("...")], [WaveSize(32)], [outputtopology("triangle")])
+				if (accept('('))
+					for (int depth = 1; depth > 0 && !peek(tokenid::end_of_file);)
+					{
+						consume();
+						depth += _token.id == tokenid::parenthesis_open ? 1 : _token.id == tokenid::parenthesis_close ? -1 : 0;
+					}
 			}
 
 			if (!expect(']'))
 				return false;
 		}
 
+		const size_t sopt_start = _token_next.offset;
+		const location sopt_loc = _token_next.location;
 		if (type type = {}; parse_type(type)) // Type found, this can be either a variable or a function declaration
 		{
 			// sopt: GLSL arrays as a return type (vec4[2] f(...))
@@ -219,13 +248,16 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 			parse_success = expect(tokenid::identifier);
 			if (!parse_success)
 				return true;
+			// sopt: an HLSL struct function defined outside the struct (L1 L1::Packed::Unpack() { ... })
+			if (sopt_hlsl && peek(tokenid::colon_colon))
+				return parse_success = sopt_out_of_line(sopt_start, sopt_loc), true;
 
 			if (peek('('))
 			{
 				const std::string name = std::move(_token.literal_as_string);
 
 				// sopt: the HLSL entry point (a compute shader when it has [numthreads])
-				if ((sopt_hlsl || sopt_glsl) && stype == shader_type::unknown && name == sopt_hlsl_entry)
+				if ((sopt_hlsl || sopt_glsl) && stype == shader_type::unknown && (name == sopt_hlsl_entry || sopt_hlsl_entries.count(name)))
 				{
 					if (sopt_glsl && _sopt_glsl_compute)
 						std::copy(_sopt_glsl_threads, _sopt_glsl_threads + 3, num_threads);
@@ -1037,6 +1069,7 @@ bool reshadefx::parser::parse_array_length(type &type)
 		return true;
 	// Reset array length to zero before checking if one exists
 	type.array_length = 0;
+	_sopt_decl_dims.clear();
 
 	if (accept('['))
 	{
@@ -1065,6 +1098,25 @@ bool reshadefx::parser::parse_array_length(type &type)
 		{
 			return false;
 		}
+	}
+
+	// sopt: HLSL multi-dimensional arrays are flattened (T a[N][M] is T a[N * M], a[i][j] reads a[i * M + j]); the
+	// inner dimensions go with the declared name (symbol / member sopt_dims)
+	while (sopt_hlsl && type.array_length != 0 && accept('['))
+	{
+		expression length_exp;
+		if (!parse_expression(length_exp) || !expect(']'))
+			return false;
+		if (!length_exp.is_constant || !(length_exp.type.is_scalar() && length_exp.type.is_integral()) ||
+			length_exp.constant.as_uint[0] < 1 || length_exp.constant.as_uint[0] > 65536)
+		{
+			error(length_exp.location, 3058, "array dimensions must be literal scalar expressions");
+			return false;
+		}
+		_sopt_decl_dims.push_back(length_exp.constant.as_uint[0]);
+		if (!type.is_unbounded_array())
+			type.array_length *= length_exp.constant.as_uint[0];
+		type.qualifiers |= type::q_sopt_flat;
 	}
 
 	// Multi-dimensional arrays are not supported
@@ -1138,8 +1190,39 @@ bool reshadefx::parser::parse_struct()
 
 	bool parse_success = true;
 
+	// sopt: depth of nested HLSL structs; their functions are parsed when the outermost one is complete
+	struct sopt_depth_scope
+	{
+		int &depth;
+		explicit sopt_depth_scope(int &d) : depth(d) { ++depth; }
+		~sopt_depth_scope() { --depth; }
+	} sopt_depth(_sopt_struct_depth);
+	// sopt: an HLSL struct's body reads in its own namespace (its static constants by their bare names)
+	struct sopt_namespace_scope
+	{
+		parser *p;
+		~sopt_namespace_scope() { if (p) p->leave_namespace(); }
+		void leave() { if (p) p->leave_namespace(), p = nullptr; }
+	} sopt_ns{ sopt_hlsl ? this : nullptr };
+	if (sopt_hlsl)
+		enter_namespace(info.name);
+
 	while (!peek('}')) // Empty structures are possible
 	{
+		// sopt: HLSL 2021 members that are not data (static constants, functions, nested structs)
+		if (sopt_hlsl)
+		{
+			bool handled = false;
+			if (!sopt_struct_member(info.name, handled))
+			{
+				consume_until('}');
+				accept(';');
+				return false;
+			}
+			if (handled)
+				continue;
+		}
+
 		member_type member;
 
 		if (!parse_type(member.type))
@@ -1168,7 +1251,7 @@ bool reshadefx::parser::parse_struct()
 				parse_success = false;
 				error(member.location, 3038, '\'' + member.name + "': struct members cannot be void");
 			}
-			if (member.type.is_struct()) // Nesting structures would make input/output argument flattening more complicated, so prevent it for now
+			if (member.type.is_struct() && !sopt_hlsl) // sopt: HLSL code nests them (WickedEngine); nesting structures would make input/output argument flattening more complicated, so prevent it for now
 			{
 				parse_success = false;
 				error(member.location, 3090, '\'' + member.name + "': nested struct members are not supported");
@@ -1212,6 +1295,7 @@ bool reshadefx::parser::parse_struct()
 				accept(';');
 				return false;
 			}
+			member.sopt_dims = _sopt_decl_dims;
 
 			if (member.type.is_unbounded_array())
 			{
@@ -1269,6 +1353,8 @@ bool reshadefx::parser::parse_struct()
 		}
 	}
 
+	sopt_ns.leave();
+
 	// Empty structures are valid, but not usually intended, so emit a warning
 	if (info.member_list.empty())
 		warning(struct_location, 5001, "struct has no members");
@@ -1284,8 +1370,387 @@ bool reshadefx::parser::parse_struct()
 		error(struct_location, 3003, "redefinition of '" + info.name + '\'');
 		return false;
 	}
+	if (sopt_hlsl)
+		_sopt_struct_names[id] = current_scope().name + info.name;
 
-	return expect('}') && parse_success;
+	if (!expect('}'))
+		return false;
+	if (sopt_hlsl && _sopt_struct_depth == 1 && !sopt_run_deferred())
+		return false;
+	return parse_success;
+}
+
+// sopt: one member of an HLSL struct that is not data. handled = false: a data member (the caller parses it).
+bool reshadefx::parser::sopt_struct_member(const std::string &struct_name, bool &handled)
+{
+	const std::string &src = _lexer->input_string();
+	const size_t start = _token_next.offset;
+	const location loc = _token_next.location;
+	const auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+	// The body is read in the struct's namespace (parse_struct)
+	const std::string qualified = current_scope().name.substr(0, current_scope().name.size() - 2);
+	static_cast<void>(struct_name);
+
+	// An enum: its values are constants of the struct's namespace
+	if (peek(tokenid::reserved) && _token_next.literal_as_string == "enum")
+	{
+		handled = true;
+		return sopt_enum_declaration();
+	}
+
+	// A nested struct: parsed now, in the outer struct's namespace (its members may use the outer's constants)
+	if (accept(tokenid::struct_))
+	{
+		handled = true;
+		return parse_struct() && expect(';');
+	}
+
+	// A '(' before any of ";=[{" makes it a function
+	size_t q = start;
+	while (q < src.size() && std::strchr(";=[{(", src[q]) == nullptr)
+		++q;
+	const bool is_static = src.compare(start, 6, "static") == 0 && start + 6 < src.size() && !ident(src[start + 6]);
+	if (q >= src.size() || src[q] != '(')
+	{
+		if (!is_static)
+			return true;
+		// static const uint N = 4;: a global of the struct's namespace
+		handled = true;
+		bool ok = true;
+		return parse_top(ok) && ok;
+	}
+
+	handled = true;
+	size_t close = q;
+	for (int depth = 0; close < src.size(); ++close)
+	{
+		depth += src[close] == '(' ? 1 : src[close] == ')' ? -1 : 0;
+		if (depth == 0)
+			break;
+	}
+	size_t body = close + 1;
+	while (body < src.size() && std::isspace(static_cast<unsigned char>(src[body])))
+		++body;
+	size_t name_end = q;
+	while (name_end > start && std::isspace(static_cast<unsigned char>(src[name_end - 1])))
+		--name_end;
+	size_t name_begin = name_end;
+	while (name_begin > start && ident(src[name_begin - 1]))
+		--name_begin;
+	if (!is_static)
+		_sopt_methods[qualified].insert(src.substr(name_begin, name_end - name_begin));
+
+	size_t end = body;
+	const bool prototype = body >= src.size() || src[body] != '{';
+	if (prototype)
+		end = std::min(src.find(';', body), src.size() - 1) + 1;
+	else
+	{
+		for (int depth = 0; end < src.size(); ++end)
+		{
+			depth += src[end] == '{' ? 1 : src[end] == '}' ? -1 : 0;
+			if (depth == 0)
+				break;
+		}
+		++end;
+	}
+	while (!peek(tokenid::end_of_file) && _token_next.offset < end)
+		consume();
+	if (prototype) // defined later out of line (L1 L1::Packed::Unpack() { ... })
+		return true;
+
+	std::string text = src.substr(start, end - start);
+	if (is_static)
+		text.replace(0, 6, "      ");
+	else
+	{
+		const std::string params = src.substr(q + 1, close - q - 1);
+		const bool none = params.find_first_not_of(" \t\r\n") == std::string::npos || params == "void";
+		text.insert(q - start + 1, "\x02 " + qualified + " __sopt_this" + (none ? "" : ", "));
+		text.insert(name_begin - start, "\x01");
+	}
+	_sopt_deferred.push_back({ qualified + "::", std::move(text), is_static ? std::string() : qualified, loc });
+	return true;
+}
+
+// sopt: a template declaration ('template' is next). A function's text is kept and defined here for each type list
+// in sopt_template_instances; template structs are skipped (an error where one is used).
+bool reshadefx::parser::sopt_template_declaration()
+{
+	consume();
+	if (!expect('<'))
+		return false;
+	std::vector<std::string> params;
+	while (!peek('>') && !peek(tokenid::end_of_file))
+	{
+		consume(); // typename / class
+		if (!expect(tokenid::identifier))
+			return false;
+		params.push_back(_token.literal_as_string);
+		if (!accept(','))
+			break;
+	}
+	if (!expect('>'))
+		return false;
+
+	const std::string &src = _lexer->input_string();
+	const size_t start = _token_next.offset;
+	const location loc = _token_next.location;
+	const auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+	const auto skip_to = [&](size_t end) {
+		while (!peek(tokenid::end_of_file) && _token_next.offset < end)
+			consume();
+	};
+	const auto matching = [&](size_t p, char open, char close) {
+		for (int depth = 0; p < src.size(); ++p)
+		{
+			depth += src[p] == open ? 1 : src[p] == close ? -1 : 0;
+			if (depth == 0)
+				return p;
+		}
+		return src.size();
+	};
+	if (peek(tokenid::struct_))
+	{
+		const size_t end = std::min(src.find(';', matching(src.find('{', start), '{', '}')), src.size() - 1) + 1;
+		skip_to(end);
+		return true;
+	}
+	const size_t open = src.find('(', start);
+	const size_t close = matching(open, '(', ')');
+	size_t end = close + 1;
+	while (end < src.size() && std::isspace(static_cast<unsigned char>(src[end])))
+		++end;
+	if (open == std::string::npos || close >= src.size())
+		return error(loc, 3000, "sopt: unexpected template"), false;
+	end = end < src.size() && src[end] == '{' ? matching(end, '{', '}') + 1 : std::min(src.find(';', end), src.size() - 1) + 1;
+	skip_to(end);
+
+	sopt_template t;
+	t.params = params;
+	t.text = src.substr(start, end - start);
+	t.loc = loc;
+	sopt_template_spans.emplace_back(loc.source, loc.line, loc.line + static_cast<uint32_t>(std::count(t.text.begin(), t.text.end(), '\n')));
+	size_t name_end = open;
+	while (name_end > start && std::isspace(static_cast<unsigned char>(src[name_end - 1])))
+		--name_end;
+	size_t name_begin = name_end;
+	while (name_begin > start && ident(src[name_begin - 1]))
+		--name_begin;
+	const std::string name = src.substr(name_begin, name_end - name_begin);
+	// Each parameter's type word (after in / out / inout / const / uniform): a template parameter deduces from it
+	for (size_t p = open + 1; p < close;)
+	{
+		size_t e = p;
+		for (int depth = 0; e < close && !(depth == 0 && src[e] == ','); ++e)
+			depth += src[e] == '(' || src[e] == '<' ? 1 : src[e] == ')' || src[e] == '>' ? -1 : 0;
+		std::string type_word;
+		for (size_t w = p; w < e;)
+		{
+			while (w < e && !ident(src[w]))
+				++w;
+			size_t we = w;
+			while (we < e && ident(src[we]))
+				++we;
+			const std::string word = src.substr(w, we - w);
+			w = we;
+			if (word.empty() || word == "in" || word == "out" || word == "inout" || word == "const" || word == "uniform")
+				continue;
+			type_word = word;
+			break;
+		}
+		if (!type_word.empty())
+			t.param_types.push_back(type_word);
+		p = e + 1;
+	}
+
+	// The instances asked for: the text with each template parameter replaced by its type
+	bool ok = true;
+	for (const std::string &inst : sopt_template_instances)
+	{
+		if (inst.compare(0, name.size() + 1, name + '|') != 0)
+			continue;
+		std::vector<std::pair<std::string, std::string>> binding;
+		for (size_t p = name.size() + 1; p < inst.size();)
+		{
+			const size_t eq = inst.find('=', p), bar = std::min(inst.find('|', p), inst.size());
+			binding.emplace_back(inst.substr(p, eq - p), inst.substr(eq + 1, bar - eq - 1));
+			p = bar + 1;
+		}
+		if (binding.size() != params.size())
+			continue;
+		bool same = true;
+		for (size_t i = 0; i < params.size(); ++i)
+			same = same && binding[i].first == params[i];
+		if (!same)
+			continue;
+		std::string text;
+		for (size_t p = 0; p < t.text.size();)
+		{
+			if (ident(t.text[p]) && (p == 0 || !ident(t.text[p - 1])))
+			{
+				size_t e = p;
+				while (e < t.text.size() && ident(t.text[e]))
+					++e;
+				const std::string word = t.text.substr(p, e - p);
+				const auto b = std::find_if(binding.begin(), binding.end(), [&word](const auto &x) { return x.first == word; });
+				text += b != binding.end() ? b->second : word;
+				p = e;
+			}
+			else
+				text += t.text[p++];
+		}
+		ok = sopt_parse_text(text, loc, nullptr) && ok;
+	}
+	_sopt_templates[name].push_back(std::move(t));
+	return ok;
+}
+
+// sopt: a call nothing matched: when a template of that name deduces its parameters from the arguments, the instance
+// is noted in sopt_template_needed (the file is read again with it). Returns whether one was noted.
+bool reshadefx::parser::sopt_template_request(const std::string &identifier, const std::vector<expression> &arguments)
+{
+	const size_t colon = identifier.rfind("::");
+	const auto it = _sopt_templates.find(colon == std::string::npos ? identifier : identifier.substr(colon + 2));
+	if (it == _sopt_templates.end())
+		return false;
+	bool noted = false;
+	for (const sopt_template &t : it->second)
+	{
+		if (t.param_types.size() != arguments.size())
+			continue;
+		std::string key = it->first;
+		bool complete = true;
+		for (const std::string &p : t.params)
+		{
+			std::string type_text;
+			for (size_t i = 0; i < arguments.size() && type_text.empty(); ++i)
+			{
+				if (t.param_types[i] != p)
+					continue;
+				reshadefx::type a = arguments[i].type;
+				a.qualifiers = 0;
+				if (a.is_struct() && !a.is_array())
+				{
+					if (const auto s = _sopt_struct_names.find(a.struct_definition); s != _sopt_struct_names.end())
+						type_text = s->second;
+				}
+				else if (a.is_numeric() && !a.is_array())
+					type_text = a.description();
+			}
+			complete = complete && !type_text.empty();
+			key += '|' + p + '=' + type_text;
+		}
+		if (complete && !sopt_template_instances.count(key))
+			noted = sopt_template_needed.insert(key).second || noted;
+	}
+	return noted;
+}
+
+// sopt: parses text in the namespace scope (below the current one), as functions of this_struct when not empty.
+bool reshadefx::parser::sopt_enter_scope_text(const std::string &scope, const std::string &text, const location &loc, const std::string &this_struct)
+{
+	const std::string base = current_scope().name;
+	if (scope.compare(0, base.size(), base) != 0)
+		return error(loc, 3000, "sopt: struct function outside its namespace"), false;
+	std::vector<std::string> parts;
+	for (size_t p = base.size(); p < scope.size();)
+	{
+		const size_t e = scope.find("::", p);
+		parts.push_back(scope.substr(p, e - p));
+		p = e + 2;
+	}
+	for (const std::string &n : parts)
+		enter_namespace(n);
+	const std::string saved = _sopt_this_struct;
+	_sopt_this_struct = this_struct;
+	// A method (text with \x01 before its name, \x02 for its object's qualifier): parsed first under another name
+	// with an 'in' object to see whether it writes to it. Only one that does takes it inout (region search stops at
+	// calls with out parameters).
+	const auto with = [&text](const std::string &name_prefix, const char *mode) {
+		std::string t = text;
+		if (const size_t p = t.find('\x01'); p != std::string::npos)
+			t.replace(p, 1, name_prefix);
+		if (const size_t p = t.find('\x02'); p != std::string::npos)
+			t.replace(p, 1, mode);
+		return t;
+	};
+	bool ok = true;
+	bool written = true;
+	if (!this_struct.empty())
+	{
+		_sopt_this_written = false;
+		ok = sopt_parse_text(with("__sopt_probe" + std::to_string(_sopt_temp_count++) + '_', ""), loc, nullptr);
+		written = _sopt_this_written;
+	}
+	ok = ok && sopt_parse_text(with("", written ? "inout" : ""), loc, nullptr);
+	_sopt_this_struct = saved;
+	for (size_t i = 0; i < parts.size(); ++i)
+		leave_namespace();
+	return ok;
+}
+
+bool reshadefx::parser::sopt_run_deferred()
+{
+	std::vector<sopt_deferred> items = std::move(_sopt_deferred);
+	_sopt_deferred.clear();
+	bool ok = true;
+	for (const sopt_deferred &d : items)
+		ok = sopt_enter_scope_text(d.scope, d.text, d.loc, d.this_struct) && ok;
+	return ok;
+}
+
+// sopt: "R S::T::f(...) { ... }" at file or namespace scope, a function of struct S::T declared in it. The name
+// token was just consumed.
+bool reshadefx::parser::sopt_out_of_line(size_t start, const location &loc)
+{
+	const std::string &src = _lexer->input_string();
+	const size_t name_begin = _token.offset;
+	std::vector<std::string> parts = { _token.literal_as_string };
+	while (accept(tokenid::colon_colon))
+	{
+		if (!expect(tokenid::identifier))
+			return false;
+		parts.push_back(_token.literal_as_string);
+	}
+	const size_t name_end = _token.offset + _token.length;
+	std::string scope = current_scope().name;
+	for (size_t i = 0; i + 1 < parts.size(); ++i)
+		scope += parts[i] + "::";
+	const std::string qualified = scope.substr(0, scope.size() - 2);
+	const auto methods = _sopt_methods.find(qualified);
+	const bool method = methods != _sopt_methods.end() && methods->second.count(parts.back()) != 0;
+
+	const size_t q = src.find('(', name_end);
+	size_t end = q;
+	for (int depth = 0; end < src.size(); ++end)
+	{
+		depth += src[end] == '(' ? 1 : src[end] == ')' ? -1 : 0;
+		if (depth == 0)
+			break;
+	}
+	const size_t close = end;
+	end = src.find('{', close);
+	for (int depth = 0; end < src.size(); ++end)
+	{
+		depth += src[end] == '{' ? 1 : src[end] == '}' ? -1 : 0;
+		if (depth == 0)
+			break;
+	}
+	if (q == std::string::npos || end >= src.size())
+		return error(loc, 3000, "sopt: unexpected end of a struct function"), false;
+	++end;
+	while (!peek(tokenid::end_of_file) && _token_next.offset < end)
+		consume();
+
+	std::string text = src.substr(start, name_begin - start) + (method ? "\x01" : "") + parts.back() + src.substr(name_end, end - name_end);
+	if (method)
+	{
+		const std::string params = src.substr(q + 1, close - q - 1);
+		const bool none = params.find_first_not_of(" \t\r\n") == std::string::npos || params == "void";
+		text.insert((name_begin - start) + 1 + parts.back().size() + (q - name_end) + 1, "\x02 " + qualified + " __sopt_this" + (none ? "" : ", "));
+	}
+	return sopt_enter_scope_text(scope, text, loc, method ? qualified : std::string());
 }
 
 bool reshadefx::parser::parse_function(type type, std::string name, shader_type stype, int num_threads[3])
@@ -1295,7 +1760,9 @@ bool reshadefx::parser::parse_function(type type, std::string name, shader_type 
 	if (!expect('(')) // Functions always have a parameter list
 		return false;
 
-	if (type.qualifiers != 0)
+	if (sopt_hlsl) // HLSL allows (and ignores) static on functions
+		type.qualifiers &= ~type::q_static;
+	if ((type.qualifiers & ~type::q_sopt_wide) != 0)
 	{
 		error(function_location, 3047, '\'' + name + "': function return type cannot have any qualifiers");
 		return false;
@@ -1422,6 +1889,7 @@ bool reshadefx::parser::parse_function(type type, std::string name, shader_type 
 			consume_until(')');
 			break;
 		}
+		param.sopt_dims = _sopt_decl_dims;
 
 		if (param.type.is_unbounded_array())
 		{
@@ -1660,7 +2128,9 @@ bool reshadefx::parser::parse_function(type type, std::string name, shader_type 
 
 	for (const member_type &param : info.parameter_list)
 	{
-		if (!insert_symbol(param.name, { symbol_type::variable, param.id, param.type }))
+		reshadefx::symbol param_symbol = { symbol_type::variable, param.id, param.type };
+		param_symbol.sopt_dims = param.sopt_dims;
+		if (!insert_symbol(param.name, param_symbol))
 		{
 			_codegen->leave_function();
 
@@ -1768,6 +2238,7 @@ bool reshadefx::parser::parse_variable(type type, std::string name, bool global)
 	// The variable name may be followed by an optional array size expression
 	if (!parse_array_length(type))
 		return false;
+	const std::vector<uint32_t> sopt_dims = _sopt_decl_dims;
 
 	bool parse_success = true;
 	expression initializer;
@@ -1864,25 +2335,11 @@ bool reshadefx::parser::parse_variable(type type, std::string name, bool global)
 				}
 			}
 
-			// sopt: HLSL float3 x = { 0.0, 0.0, 0.0 };: a brace list of literals for a vector or matrix (OBS Studio's effects)
-			if (sopt_hlsl && initializer.is_constant && initializer.type.is_array() && initializer.type.rows == 1 && initializer.type.cols == 1 && !type.is_array() &&
-				(type.is_vector() || type.is_matrix()) && initializer.type.array_length == type.components() &&
-				initializer.constant.array_data.size() == type.components())
-			{
-				reshadefx::constant value = {};
-				for (unsigned int i = 0; i < type.components(); ++i)
-				{
-					const reshadefx::constant &e = initializer.constant.array_data[i];
-					if (type.is_floating_point())
-						value.as_float[i] = initializer.type.is_floating_point() ? e.as_float[0] :
-							initializer.type.is_signed() ? static_cast<float>(e.as_int[0]) : static_cast<float>(e.as_uint[0]);
-					else
-						value.as_uint[i] = initializer.type.is_floating_point() ? static_cast<uint32_t>(static_cast<int32_t>(e.as_float[0])) : e.as_uint[0];
-				}
-				reshadefx::type value_type = type;
-				value_type.qualifiers = 0;
-				initializer.reset_to_rvalue_constant(initializer.location, value, value_type);
-			}
+			// sopt: HLSL brace lists fill their target component by component (nested braces flattened):
+			// float3 x = { 0, 0, 0 }; (OBS Studio's effects), float2 r[2] = { { 1, 2 }, { 3, 4 } };
+			// float4x4 m = 0.0;
+			if (sopt_hlsl && !sopt_fill(initializer, type))
+				return false;
 
 			// Check type compatibility
 			if ((!type.is_unbounded_array() && initializer.type.array_length != type.array_length) || !type::rank(initializer.type, type))
@@ -2315,6 +2772,7 @@ bool reshadefx::parser::parse_variable(type type, std::string name, bool global)
 			type.has(type::q_groupshared) ? 0 : _codegen->emit_load(initializer));
 	}
 
+	symbol.sopt_dims = sopt_dims;
 	// Insert the symbol into the symbol table
 	if (!insert_symbol(name, symbol, global))
 	{
@@ -3016,6 +3474,7 @@ bool reshadefx::parser::sopt_parse_text(const std::string &text, const location 
 	const token saved_token = _token, saved_next = _token_next, saved_backup = _token_backup;
 	_lexer = new lexer(text, true, true, true, false, false, true, loc);
 	_lexer->sopt_glsl = sopt_glsl;
+	_lexer->sopt_hlsl = sopt_hlsl;
 	consume();
 	bool success = true;
 	if (exp != nullptr)
@@ -3065,6 +3524,34 @@ bool reshadefx::parser::sopt_hlsl_declaration(bool &handled, bool &parse_success
 	if (!peek(tokenid::identifier) && !peek(tokenid::reserved))
 		return true;
 
+	// ConstantBuffer<T> Name [: register(bN)]; (SM 5.1): cbuffer __sopt_cb_Name { T Name; }
+	if (peek(tokenid::identifier) && word == "ConstantBuffer")
+	{
+		handled = true;
+		consume();
+		if (!expect('<'))
+			return parse_success = false, true;
+		const size_t begin = _token_next.offset;
+		while (!peek('>') && !peek(tokenid::end_of_file))
+			consume();
+		const std::string element = _lexer->input_string().substr(begin, _token_next.offset - begin);
+		if (!expect('>') || !expect(tokenid::identifier))
+			return parse_success = false, true;
+		const std::string name = _token.literal_as_string;
+		const location name_location = _token.location;
+		if (peek('['))
+		{
+			error(_token_next.location, 3000, "sopt: arrays of constant buffers are not supported");
+			return parse_success = false, true;
+		}
+		if (accept(':') && !((accept(tokenid::identifier) || expect(tokenid::reserved)) && sopt_skip_parens()))
+			return parse_success = false, true;
+		if (!expect(';'))
+			return parse_success = false, true;
+		parse_success = sopt_parse_text("cbuffer __sopt_cb_" + name + " { " + element + ' ' + name + "; };", name_location, nullptr);
+		return true;
+	}
+
 	// cbuffer / tbuffer Name [: register(bN)] { members } [;]: the members are uniforms
 	if (peek(tokenid::identifier) && (word == "cbuffer" || word == "tbuffer"))
 	{
@@ -3089,14 +3576,27 @@ bool reshadefx::parser::sopt_hlsl_declaration(bool &handled, bool &parse_success
 		return true;
 	}
 
-	// SamplerState / SamplerComparisonState Name [: register(sN)] [{ ... }];: not needed (the implicit
+	// SamplerState / SamplerComparisonState / RaytracingAccelerationStructure Name (or an array of them) [: register(sN)] [{ ... }];: not needed (the implicit
 	// sampler of each texture is used), skipped
-	if (peek(tokenid::reserved) && (word == "SamplerState" || word == "SamplerComparisonState"))
+	if ((peek(tokenid::reserved) || peek(tokenid::identifier)) && (word == "SamplerState" || word == "SamplerComparisonState" ||
+		word == "RaytracingAccelerationStructure")) // the last two are no ReShade FX words; a scene is only used by ray tracing calls
 	{
 		handled = true;
+		backup();
 		consume();
 		if (!expect(tokenid::identifier))
 			return parse_success = false, true;
+		if (peek('(')) // a function returning a sampler: one returning a handle (accept_type_class)
+		{
+			restore();
+			handled = false;
+			return true;
+		}
+		unsigned int dims = 0;
+		const std::string sampler_name = _token.literal_as_string;
+		if (!sopt_skip_brackets(&dims))
+			return parse_success = false, true;
+		_sopt_sampler_names[sampler_name] = dims;
 		if (accept(':') && !((accept(tokenid::identifier) || expect(tokenid::reserved)) && sopt_skip_parens()))
 			return parse_success = false, true;
 		if (accept('{'))
@@ -3115,112 +3615,233 @@ bool reshadefx::parser::sopt_hlsl_declaration(bool &handled, bool &parse_success
 	//   structured buffers of a struct, Append / Consume buffers: a static global __sopt_buf_Name of the element
 	//     type; ByteAddressBuffer / RWByteAddressBuffer: a static uint4 __sopt_buf_Name (enough to parse; their
 	//     reads and writes end regions).
-	static const char *const resource_words[] = {
-		"Texture1D", "Texture2D", "Texture3D", "TextureCube", "Texture2DArray", "Buffer", "StructuredBuffer",
-		"RWTexture1D", "RWTexture2D", "RWTexture3D", "RWTexture2DArray", "RWBuffer", "RWStructuredBuffer",
-		"AppendStructuredBuffer", "ConsumeStructuredBuffer", "ByteAddressBuffer", "RWByteAddressBuffer" };
-	bool resource_word = false;
-	for (const char *const w : resource_words)
-		resource_word = resource_word || word == w;
-	if ((peek(tokenid::reserved) || peek(tokenid::identifier)) && resource_word)
+	if ((peek(tokenid::reserved) || peek(tokenid::identifier)) && sopt_resource_word(word))
 	{
 		handled = true;
+		backup();
 		consume();
-		const bool rw = word.rfind("RW", 0) == 0;
-		const bool byte_address = word.find("ByteAddress") != std::string::npos;
-		const bool buffer = word.find("Buffer") != std::string::npos;
-		const unsigned int dimension = (word.find("1D") != std::string::npos || buffer) ? 1 :
-			(word.find("3D") != std::string::npos || word == "RWTexture2DArray") ? 3 : 2;
-		std::string element = byte_address ? "uint4" : "float4";
-		if (accept('<'))
-		{
-			const size_t begin = _token_next.offset;
-			size_t end = begin;
-			for (int depth = 1; !peek(tokenid::end_of_file);)
-			{
-				if (peek('<'))
-					++depth;
-				if (peek('>') && --depth == 0)
-					break;
-				consume();
-				end = _token.offset + _token.length;
-			}
-			element = _lexer->input_string().substr(begin, end - begin);
-			if (!expect('>'))
-				return parse_success = false, true;
-		}
+		std::string element;
+		if (accept('<') && !sopt_template_text(element))
+			return parse_success = false, true;
 		if (!expect(tokenid::identifier))
 			return parse_success = false, true;
-		const std::string name = _token.literal_as_string;
-		const location name_location = _token.location;
-		if (peek('['))
+		if (peek('(')) // a function returning a resource: one returning a handle (accept_type_class)
 		{
-			error(_token_next.location, 3000, "sopt: arrays of resources are not supported");
-			return parse_success = false, true;
+			restore();
+			handled = false;
+			return true;
 		}
+		sopt_resource res = sopt_resource_shape(word, element);
+		res.name = _token.literal_as_string;
+		const location name_location = _token.location;
+		if (!sopt_skip_brackets(&res.array_dims))
+			return parse_success = false, true;
 		if (accept(':') && !((accept(tokenid::identifier) || expect(tokenid::reserved)) && sopt_skip_parens()))
 			return parse_success = false, true;
 		if (!expect(';'))
 			return parse_success = false, true;
-
-		// The element type: base 'f' / 'i' / 'u' and rows, or a struct (base 0).
-		std::string e = element;
-		for (const char *const q : { "unorm ", "snorm " })
-			if (e.rfind(q, 0) == 0)
-				e.erase(0, std::strlen(q));
-		while (!e.empty() && e.back() == ' ')
-			e.pop_back();
-		unsigned int rows = 1;
-		if (!e.empty() && e.back() >= '1' && e.back() <= '4')
-			rows = e.back() - '0', e.pop_back();
-		char base = 0;
-		if (e == "float" || e == "half" || e == "double" || e == "min16float" || e == "min10float")
-			base = 'f';
-		else if (e == "int" || e == "min16int" || e == "min12int")
-			base = 'i';
-		else if (e == "uint" || e == "min16uint" || e == "dword" || e == "bool")
-			base = 'u';
-
-		sopt_resource res;
-		res.name = name;
-		res.dimension = dimension;
-		res.rows = rows;
-		res.buffer = buffer;
-		res.base = base;
-		const std::string d = std::to_string(dimension);
-		std::string text;
-		if (byte_address || base == 0 || word == "AppendStructuredBuffer" || word == "ConsumeStructuredBuffer")
-		{
-			res.kind = byte_address ? 'b' : 'g';
-			text = "static " + element + " __sopt_buf_" + name + "; static uint __sopt_cnt_" + name + ";";
-		}
-		else
-		{
-			const std::string scalar = base == 'f' ? "float" : base == 'i' ? "int" : "uint";
-			const std::string type = rows == 1 ? scalar : scalar + '4';
-			const std::string format = base == 'f' ? (rows == 1 ? "R32F" : "RGBA32F") :
-				base == 'i' ? (rows == 1 ? "R32I" : "RGBA32I") : (rows == 1 ? "R32U" : "RGBA32U");
-			if (rw)
-			{
-				res.kind = 'u';
-				text = "texture" + d + "D __sopt_rwtex" + std::to_string(rows) + '_' + name + " { Format = " + format +
-					"; }; storage" + d + "D<" + type + "> " + name + " { Texture = __sopt_rwtex" + std::to_string(rows) + '_' +
-					name + "; };";
-			}
-			else
-			{
-				res.kind = 't';
-				text = "texture" + d + "D " + name + " { Format = " + format + "; }; sampler" + d + "D<" + type +
-					"> __sopt_smp_" + name + " { Texture = " + name + "; };";
-			}
-		}
+		if (res.array_dims != 0)
+			sopt_hlsl_array_dims[res.name] = res.array_dims;
 		_sopt_resources.push_back(res);
 		if (res.kind == 't' || res.kind == 'u')
-			sopt_hlsl_fetch_names.push_back(name);
-		if (buffer && (res.kind == 't' || res.kind == 'u'))
-			sopt_hlsl_buffer_names.push_back(name);
-		parse_success = sopt_parse_text(text, name_location, nullptr);
+			sopt_hlsl_fetch_names.push_back(res.name);
+		if (res.buffer && (res.kind == 't' || res.kind == 'u'))
+			sopt_hlsl_buffer_names.push_back(res.name);
+		parse_success = sopt_declare_standins(res, name_location);
 		return true;
+	}
+	return true;
+}
+
+bool reshadefx::parser::sopt_resource_word(const std::string &word)
+{
+	static const char *const resource_words[] = {
+		"Texture1D", "Texture2D", "Texture3D", "TextureCube", "Texture2DArray", "Texture1DArray", "TextureCubeArray",
+		"Texture2DMS", "Texture2DMSArray", "Buffer", "StructuredBuffer",
+		"RWTexture1D", "RWTexture2D", "RWTexture3D", "RWTexture2DArray", "RWBuffer", "RWStructuredBuffer",
+		"AppendStructuredBuffer", "ConsumeStructuredBuffer", "ByteAddressBuffer", "RWByteAddressBuffer" };
+	for (const char *const w : resource_words)
+		if (word == w)
+			return true;
+	return false;
+}
+
+// sopt: the text up to the '>' that closes an accepted '<' (nested <> kept); consumes the '>'.
+bool reshadefx::parser::sopt_template_text(std::string &text)
+{
+	const size_t begin = _token_next.offset;
+	size_t end = begin;
+	for (int depth = 1; !peek(tokenid::end_of_file);)
+	{
+		if (peek('<'))
+			++depth;
+		if (peek('>') && --depth == 0)
+			break;
+		consume();
+		end = _token.offset + _token.length;
+	}
+	text = _lexer->input_string().substr(begin, end - begin);
+	return expect('>');
+}
+
+// sopt: the shape of resource word<element> (element empty: float4, uint4 for byte address buffers); no name.
+reshadefx::parser::sopt_resource reshadefx::parser::sopt_resource_shape(const std::string &word, const std::string &element) const
+{
+	sopt_resource res;
+	const bool rw = word.rfind("RW", 0) == 0;
+	const bool byte_address = word.find("ByteAddress") != std::string::npos;
+	res.buffer = word.find("Buffer") != std::string::npos;
+	res.dimension = (word.find("1D") != std::string::npos || res.buffer) ? 1 :
+		(word.find("3D") != std::string::npos || word == "RWTexture2DArray") ? 3 : 2;
+	res.element = !element.empty() ? element : byte_address ? "uint4" : "float4";
+
+	// The element type: base 'f' / 'i' / 'u' and rows, or a struct (base 0).
+	std::string e = res.element;
+	for (const char *const q : { "unorm ", "snorm " })
+		if (e.rfind(q, 0) == 0)
+			e.erase(0, std::strlen(q));
+	while (!e.empty() && e.back() == ' ')
+		e.pop_back();
+	res.rows = 1;
+	if (!e.empty() && e.back() >= '1' && e.back() <= '4')
+		res.rows = e.back() - '0', e.pop_back();
+	res.base = 0;
+	if (e == "float" || e == "half" || e == "double" || e == "min16float" || e == "min10float")
+		res.base = 'f';
+	else if (e == "int" || e == "min16int" || e == "min12int")
+		res.base = 'i';
+	else if (e == "uint" || e == "min16uint" || e == "dword" || e == "bool")
+		res.base = 'u';
+	res.kind = byte_address ? 'b' : (res.base == 0 || word == "AppendStructuredBuffer" || word == "ConsumeStructuredBuffer") ? 'g' :
+		rw ? 'u' : 't';
+	return res;
+}
+
+// sopt: the stand-in declarations of resource res (see sopt_hlsl_declaration).
+std::string reshadefx::parser::sopt_resource_text(const sopt_resource &res)
+{
+	const std::string &name = res.name;
+	if (res.kind == 'b' || res.kind == 'g')
+		return "static " + res.element + " __sopt_buf_" + name + "; static uint __sopt_cnt_" + name + ";";
+	const std::string d = std::to_string(res.dimension);
+	const std::string scalar = res.base == 'f' ? "float" : res.base == 'i' ? "int" : "uint";
+	const std::string type = res.rows == 1 ? scalar : scalar + '4';
+	const std::string format = res.base == 'f' ? (res.rows == 1 ? "R32F" : "RGBA32F") :
+		res.base == 'i' ? (res.rows == 1 ? "R32I" : "RGBA32I") : (res.rows == 1 ? "R32U" : "RGBA32U");
+	if (res.kind == 'u')
+		return "texture" + d + "D __sopt_rwtex" + std::to_string(res.rows) + '_' + name + " { Format = " + format +
+			"; }; storage" + d + "D<" + type + "> " + name + " { Texture = __sopt_rwtex" + std::to_string(res.rows) + '_' +
+			name + "; };";
+	return "texture" + d + "D " + name + " { Format = " + format + "; }; sampler" + d + "D<" + type +
+		"> __sopt_smp_" + name + " { Texture = " + name + "; };";
+}
+
+// sopt: declares the stand-ins of resource res.
+bool reshadefx::parser::sopt_declare_standins(const sopt_resource &res, const location &loc)
+{
+	return sopt_parse_raw(sopt_resource_text(res), loc, nullptr, res.name);
+}
+
+// sopt: parses generated text (exp null: declarations at file scope) in which resource `raw` named alone is its
+// ReShade FX object (texture / storage), not the resource as a value.
+bool reshadefx::parser::sopt_parse_raw(const std::string &text, const location &loc, expression *exp, const std::string &raw)
+{
+	std::string outer = std::move(_sopt_raw_name);
+	_sopt_raw_name = raw;
+	const bool success = exp != nullptr ? sopt_parse_text(text, loc, exp) : sopt_parse_global(text, loc);
+	_sopt_raw_name = std::move(outer);
+	return success;
+}
+
+// sopt: parses declarations at file scope (from inside a function, struct or namespace too).
+bool reshadefx::parser::sopt_parse_global(const std::string &text, const location &loc)
+{
+	const scope outer = sopt_swap_scope({ "::", 0, 0 });
+	const bool success = sopt_parse_text(text, loc, nullptr);
+	sopt_swap_scope(outer);
+	return success;
+}
+
+// sopt: the handle shape (1 + index in _sopt_shapes) of a resource of res's shape (kind 's': a sampler), its
+// stand-ins declared on first use; 0 on failure.
+uint32_t reshadefx::parser::sopt_handle_shape(sopt_resource res, const location &loc)
+{
+	std::string key = std::string(1, res.kind) + std::to_string(res.base) + '.' + std::to_string(res.dimension) + '.' +
+		std::to_string(res.rows);
+	if (res.base == 0)
+		key += res.element;
+	if (const auto it = _sopt_shape_keys.find(key); it != _sopt_shape_keys.end())
+		return it->second;
+	res.name = "__sopt_handle" + std::to_string(_sopt_shapes.size());
+	res.array_dims = 0;
+	if (res.kind != 's' && !sopt_declare_standins(res, loc))
+		return 0;
+	_sopt_shapes.push_back(res);
+	return _sopt_shape_keys[key] = static_cast<uint32_t>(_sopt_shapes.size());
+}
+
+// sopt: a resource or sampler as a value: the constant handle 0 of its shape (its reads go to the shape's stand-in).
+void reshadefx::parser::sopt_handle_value(uint32_t shape, const location &loc, expression &exp)
+{
+	exp.reset_to_rvalue_constant(loc, 0u);
+	exp.type.struct_definition = shape;
+}
+
+// sopt: HLSL "enum [class] [Name] [: T] { A, B = 4, C };": the values are static constants (int unless T is
+// given), those of a scoped enum (enum class) in a namespace Name (Name::A); Name reads as their type.
+bool reshadefx::parser::sopt_enum_declaration()
+{
+	const location loc = _token_next.location;
+	consume(); // enum
+	bool scoped = false;
+	if ((peek(tokenid::reserved) && _token_next.literal_as_string == "class") || peek(tokenid::struct_))
+		consume(), scoped = true;
+	std::string name;
+	if (accept(tokenid::identifier))
+		name = _token.literal_as_string;
+	type t = { type::t_int, 1, 1 };
+	if (accept(':') && !parse_type(t))
+		return false;
+	if (!expect('{'))
+		return false;
+	std::string text, previous;
+	while (!peek('}') && !peek(tokenid::end_of_file))
+	{
+		if (!expect(tokenid::identifier))
+			return false;
+		const std::string value = _token.literal_as_string;
+		std::string init = previous.empty() ? "0" : '(' + previous + ") + 1";
+		if (accept('='))
+			init = sopt_expression_text();
+		text += "static const " + t.description() + ' ' + value + " = " + t.description() + "(" + init + "); ";
+		previous = value;
+		if (!accept(','))
+			break;
+	}
+	if (!expect('}'))
+		return false;
+	accept(';');
+	if (scoped && !name.empty())
+		text = "namespace " + name + " { " + text + "}";
+	if (!name.empty())
+		_sopt_typedefs[name] = t;
+	return text.empty() || sopt_parse_text(text, loc, nullptr);
+}
+
+// sopt: skips array brackets after a declared name ([], [N], [N][M]), counting them.
+bool reshadefx::parser::sopt_skip_brackets(unsigned int *count)
+{
+	while (accept('['))
+	{
+		for (int depth = 1; !peek(tokenid::end_of_file); consume())
+			if (peek('['))
+				++depth;
+			else if (peek(']') && --depth == 0)
+				break;
+		if (!expect(']'))
+			return false;
+		if (count != nullptr)
+			++*count;
 	}
 	return true;
 }
@@ -3308,6 +3929,21 @@ bool reshadefx::parser::sopt_hlsl_resource_access(const sopt_resource &res, cons
 			coord + "))" + widened;
 	};
 
+	for (unsigned int i = 0; i < res.array_dims; ++i)
+	{
+		std::vector<std::string> element;
+		if (!peek('[') || !sopt_argument_texts(']', element))
+		{
+			error(loc, 3000, "sopt: an element of resource array '" + res.name + "' used other than by a method or index");
+			return false;
+		}
+	}
+	if (!peek('.') && !peek('[')) // the resource (an element of the array) as a value: a handle
+	{
+		sopt_handle_value(sopt_handle_shape(res, loc), loc, exp);
+		return exp.type.struct_definition != 0;
+	}
+
 	std::string text;
 	if (peek('['))
 	{
@@ -3341,13 +3977,27 @@ bool reshadefx::parser::sopt_hlsl_resource_access(const sopt_resource &res, cons
 		{
 			text = read(index[0]);
 		}
-		return sopt_parse_text(text, loc, &exp);
+		return sopt_parse_raw(text, loc, &exp, res.name);
 	}
 
 	consume(); // '.'
 	if (!expect(tokenid::identifier))
 		return false;
 	const std::string method = _token.literal_as_string;
+	// Load<T>(address) / Store<T>(address, value) of a byte address buffer: T's text
+	std::string templated;
+	if (res.kind == 'b' && accept('<'))
+	{
+		const size_t begin = _token_next.offset;
+		for (int depth = 1; !peek(tokenid::end_of_file); consume())
+			if (peek('<'))
+				++depth;
+			else if (peek('>') && --depth == 0)
+				break;
+		templated = _lexer->input_string().substr(begin, _token_next.offset - begin);
+		if (!expect('>'))
+			return false;
+	}
 	if (!peek('('))
 	{
 		error(_token_next.location, 3000, "sopt: expected '(' after resource method '" + method + '\'');
@@ -3372,7 +4022,21 @@ bool reshadefx::parser::sopt_hlsl_resource_access(const sopt_resource &res, cons
 	{
 		static const char *const parts[] = { ".x", ".xy", ".xyz", "" };
 		const size_t n = method.size() > 4 && std::isdigit(static_cast<unsigned char>(method.back())) ? method.back() - '1' : 0;
-		if (method.rfind("Load", 0) == 0 && n < 4)
+		if (method == "Load" && !templated.empty())
+		{
+			// a static global of type T per T (reads of globals end regions, like the buffer's own)
+			std::string &g = _sopt_typed_loads[templated];
+			if (g.empty())
+			{
+				g = "__sopt_ld" + std::to_string(_sopt_typed_loads.size()) + '_';
+				if (!sopt_parse_global("static " + templated + ' ' + g + ';', loc))
+					return false;
+			}
+			text = g;
+		}
+		else if (method == "Store" && !templated.empty())
+			text = "(" + arg(args, 1) + ')';
+		else if (method.rfind("Load", 0) == 0 && n < 4)
 			text = global + parts[n];
 		else if (method.rfind("Store", 0) == 0 && n < 4)
 			text = global + parts[n] + " = " + arg(args, 1);
@@ -3420,6 +4084,7 @@ bool reshadefx::parser::sopt_hlsl_interlocked(const std::string &name, const std
 	}
 	// dest = Name[index] of a storage: the storage overload atomicOp(storage, coord, ...)
 	std::string dest = '(' + args[0] + ')';
+	std::string raw;
 	const std::string &a0 = args[0];
 	const size_t open = a0.find('['), first = a0.find_first_not_of(" \t\r\n");
 	if (open != std::string::npos && first != std::string::npos && a0.find_last_not_of(" \t\r\n") == a0.rfind(']'))
@@ -3432,6 +4097,7 @@ bool reshadefx::parser::sopt_hlsl_interlocked(const std::string &name, const std
 			{
 				const std::string coord = r.dimension == 1 ? ".x" : r.dimension == 2 ? ".xy" : ".xyz";
 				const std::string icoord = r.dimension == 1 ? "int" : "int" + std::to_string(r.dimension);
+				raw = r.name;
 				dest = r.name + ", " + icoord + "((" + a0.substr(open + 1, a0.rfind(']') - open - 1) + ')' + coord + ')';
 			}
 	}
@@ -3441,7 +4107,7 @@ bool reshadefx::parser::sopt_hlsl_interlocked(const std::string &name, const std
 	text += ')';
 	if (args.size() > inputs && name != "InterlockedCompareStore")
 		text = '(' + args[inputs] + ") = " + text;
-	return sopt_parse_text(text, loc, &exp);
+	return sopt_parse_raw(text, loc, &exp, raw);
 }
 
 // sopt: HLSL intrinsics with another name in ReShade FX (barriers, Interlocked*).
@@ -3451,8 +4117,9 @@ static const std::pair<const char *, const char *> sopt_barriers[] = {
 	{ "DeviceMemoryBarrier", "memoryBarrier()" }, { "AllMemoryBarrier", "memoryBarrier()" } };
 
 // sopt: HLSL intrinsics ReShade FX lacks (owner, 2026-10-10; tools/reshade/INTRINSICS.md): fmod is FX's float %,
-// isfinite a compare against the largest float (false for inf and NaN).
-static const char *const sopt_hlsl_extras[] = { "fmod", "isfinite" };
+// isfinite a compare against the largest float (false for inf and NaN). HLSL 2021's select(c, a, b) is c ? a : b
+// per component (the conditional operator on vectors, 2026-12-12).
+static const char *const sopt_hlsl_extras[] = { "fmod", "isfinite", "select" };
 
 bool reshadefx::parser::sopt_hlsl_intrinsic_name(const std::string &name)
 {
@@ -3478,6 +4145,8 @@ bool reshadefx::parser::sopt_hlsl_intrinsic(const std::string &name, const locat
 		return sopt_parse_text("((" + args[0] + ") % (" + args[1] + "))", loc, &exp);
 	if (name == "isfinite" && args.size() == 1)
 		return sopt_parse_text("(abs(" + args[0] + ") <= 3.402823466e+38)", loc, &exp);
+	if (name == "select" && args.size() == 3)
+		return sopt_parse_text("((" + args[0] + ") ? (" + args[1] + ") : (" + args[2] + "))", loc, &exp);
 	return sopt_hlsl_interlocked(name, args, loc, exp);
 }
 
@@ -3879,4 +4548,90 @@ bool reshadefx::parser::sopt_glsl_intrinsic(const std::string &name, const locat
 		return false;
 	}
 	return sopt_parse_text(text, loc, &exp);
+}
+
+// sopt: an HLSL brace list of scalars (nested braces flattened) for a vector, a matrix or an array of them: one value
+// per element, built from the scalars in order (row by row for matrices). A scalar for a matrix sets every component. Other initializers are left as they are.
+bool reshadefx::parser::sopt_fill(expression &initializer, const type &target)
+{
+	type element = target;
+	element.array_length = 0;
+	element.qualifiers = 0;
+	const unsigned int count = element.components();
+	const type &from = initializer.type;
+	if (from.is_scalar() && target.is_matrix() && !target.is_array()) // float4x4 m = 0.0;: every component
+	{
+		type scalar = element;
+		scalar.rows = scalar.cols = 1;
+		initializer.add_cast_operation(scalar);
+		if (initializer.is_constant)
+		{
+			constant value = {};
+			for (unsigned int k = 0; k < count; ++k)
+				value.as_uint[k] = initializer.constant.as_uint[0];
+			initializer.reset_to_rvalue_constant(initializer.location, value, element);
+		}
+		else
+		{
+			const codegen::id value = _codegen->emit_load(initializer);
+			std::vector<expression> components(count);
+			for (expression &component : components)
+				component.reset_to_rvalue(initializer.location, value, scalar);
+			initializer.reset_to_rvalue(initializer.location, _codegen->emit_construct(initializer.location, element, components), element);
+		}
+		return true;
+	}
+	if (!from.is_array() || from.is_unbounded_array() || from.rows != 1 || from.cols != 1 || !from.is_numeric() ||
+		!element.is_numeric() || count < 2 || from.array_length % count != 0 ||
+		(target.is_bounded_array() ? from.array_length != target.array_length * count : !target.is_array() && from.array_length != count))
+		return true;
+
+	const unsigned int elements = from.array_length / count;
+	type scalar = element;
+	scalar.rows = scalar.cols = 1;
+	type result_type = element;
+	if (target.is_array())
+		result_type.array_length = elements;
+
+	if (initializer.is_constant)
+	{
+		constant result = {};
+		for (unsigned int e = 0; e < elements; ++e)
+		{
+			constant value = {};
+			for (unsigned int k = 0; k < count; ++k)
+			{
+				expression component = initializer;
+				component.add_constant_index_access(e * count + k);
+				component.add_cast_operation(scalar);
+				value.as_uint[k] = component.constant.as_uint[0];
+			}
+			if (target.is_array())
+				result.array_data.push_back(value);
+			else
+				result = value;
+		}
+		initializer.reset_to_rvalue_constant(initializer.location, std::move(result), result_type);
+		return true;
+	}
+
+	std::vector<expression> values;
+	for (unsigned int e = 0; e < elements; ++e)
+	{
+		std::vector<expression> components;
+		for (unsigned int k = 0; k < count; ++k)
+		{
+			expression &component = components.emplace_back(initializer);
+			component.add_constant_index_access(e * count + k);
+			component.add_cast_operation(scalar);
+			component.reset_to_rvalue(component.location, _codegen->emit_load(component), scalar);
+		}
+		expression &value = values.emplace_back();
+		value.reset_to_rvalue(initializer.location, _codegen->emit_construct(initializer.location, element, components), element);
+	}
+	if (target.is_array())
+		initializer.reset_to_rvalue(initializer.location, _codegen->emit_construct(initializer.location, result_type, values), result_type);
+	else
+		initializer = values[0];
+	return true;
 }

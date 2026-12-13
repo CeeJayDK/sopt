@@ -1515,6 +1515,27 @@ TEST(fx_pragma_once_one_spelling) {
   fs::remove_all(root.parent_path().parent_path(), ec);
 }
 
+TEST(fx_guarded_include_cycle) {
+  // a.h and b.h include each other behind include guards (WickedEngine's ShaderInterop_*.h, 2026-12-12): fine for
+  // every compiler, was "recursive #include". A file that includes itself with no guard is still an error.
+  const fs::path root = fs::temp_directory_path() / "sopt-test-cycle";
+  fs::create_directories(root);
+  std::ofstream(root / "a.h") << "#ifndef A_H\n#define A_H\n#include \"b.h\"\nstatic const float KA = 0.5;\n#endif\n";
+  std::ofstream(root / "b.h") << "#ifndef B_H\n#define B_H\n#include \"a.h\"\nstatic const float KB = 0.25;\n#endif\n";
+  std::ofstream(root / "loop.h") << "#include \"loop.h\"\n";
+  std::ofstream(root / "ok.hlsl") << "#include \"a.h\"\nfloat4 main(float4 p : SV_Position) : SV_Target { return p * KA + KB; }\n";
+  std::ofstream(root / "bad.hlsl") << "#include \"loop.h\"\nfloat4 main(float4 p : SV_Position) : SV_Target { return p; }\n";
+  std::string err;
+  auto e = fx::loadEffect((root / "ok.hlsl").generic_string(), fx::LoadOptions(), err);
+  CHECK(e != nullptr);
+  if (!e) std::printf("  %s\n", err.c_str());
+  err.clear();
+  CHECK(fx::loadEffect((root / "bad.hlsl").generic_string(), fx::LoadOptions(), err) == nullptr);
+  CHECK(err.find("recursive #include") != std::string::npos);
+  std::error_code ec;
+  fs::remove_all(root, ec);
+}
+
 TEST(fx_const_guard) {
   // Line 20 names Dark, a static const here but a slider when SLIDERS is 1: its variants only for this build (a guard,
   // which easy mode leaves alone). Line 21 names no such constant: no guard. A #define over two lines (11) must not
@@ -1574,6 +1595,55 @@ TEST(fx_hlsl_glsl_extras) {
   };
   const auto h = regionsOf("sopt_extras.hlsl", false);
   CHECK(regionOn(h, 13) != nullptr);  // fmod
+  CHECK(regionOn(h, 15) != nullptr);  // select (HLSL 2021)
+  CHECK(regionOn(regionsOf("sopt_sm6.hlsl", false), 11) != nullptr);  // newer HLSL syntax (2026-12-12)
+  const auto en = regionsOf("sopt_entries.hlsl", false);  // no main: entry points found by signature
+  for (uint32_t line : {12u, 19u, 28u}) CHECK(regionOn(en, line) != nullptr);  // PSMain, PS returning a struct, CSMain
+  // HLSL 2021 structs with functions (WickedEngine's SH_Lite.hlsli): a method that only reads its object is a pure call
+  // (sh.Scaled(2.0) an input like a texture read), one that writes it (Add) takes it inout.
+  CHECK(regionOn(regionsOf("sopt_structs.hlsl", false), 40) != nullptr);
+  // HLSL 2021 template functions: an instance per argument type (sqr(c.rgb) a float3, not the float one truncating);
+  // no variants inside a template's text (it serves every instance).
+  const auto tp = regionsOf("sopt_templates.hlsl", false);
+  for (uint32_t line : {16u, 17u, 18u}) CHECK(regionOn(tp, line) != nullptr);
+  CHECK(regionOn(tp, 9) == nullptr);
+  if (const fx::Region* b = regionOn(tp, 17)) CHECK(toString(b->prog.target, b->prog.inputs) == "c.xyz * c.xyz * 0.5");
+  // Bindless resource arrays: each element's read is its own input, written with its index.
+  const auto bl = regionsOf("sopt_bindless.hlsl", false);
+  CHECK(regionOn(bl, 9) != nullptr);
+  if (const fx::Region* r = regionOn(bl, 9)) {
+    const std::string t = toString(r->prog.target, r->prog.inputs);
+    CHECK(t.find("gBindless[id].Sample(gSamplers[0], uv)") != std::string::npos);
+    CHECK(t.find("gBindless[id + 1].Sample(gSamplers[0], uv)") != std::string::npos);
+  }
+  // A struct as a member of another (HLSL mode only: ReShade FX keeps them flat).
+  const auto ns = regionsOf("sopt_nested.hlsl", false);
+  CHECK(regionOn(ns, 8) != nullptr);
+  if (const fx::Region* r = regionOn(ns, 15))
+    CHECK(toString(r->prog.target, r->prog.inputs) == "w.first.tint * w.first.density + w.second.tint * w.gain");
+  else
+    CHECK(false);
+  // Enums: plain, scoped (Mode::Hard) and inside a struct; values count on from the last one given.
+  const auto enums = regionsOf("sopt_enum.hlsl", false);
+  if (const fx::Region* r = regionOn(enums, 14))
+    CHECK(toString(r->prog.target, r->prog.inputs) == "c.xy.x * 5.0 + c.xy.y * 3.0");
+  else
+    CHECK(false);
+  // SM 6.0 64-bit integers parse as 32-bit stand-ins that no region reads; Load<T> / Store<T> of byte address buffers.
+  const auto wide = regionsOf("sopt_wide.hlsl", false);
+  CHECK(regionOn(wide, 14) != nullptr);
+  CHECK(regionOn(wide, 12) == nullptr);
+  const auto handles = regionsOf("sopt_handles.hlsl", false);  // resources and samplers as values
+  CHECK(regionOn(handles, 9) != nullptr);   // texture and sampler parameters
+  CHECK(regionOn(handles, 14) != nullptr);  // a local texture from a struct method returning one
+  CHECK(regionOn(handles, 15) == nullptr);  // a read with no plain name (Method().Sample(...)) ends the region
+  const auto md = regionsOf("sopt_multidim.hlsl", false);  // flattened multi-dimensional arrays, nested braces
+  CHECK(regionOn(md, 14) != nullptr);
+  if (const fx::Region* r = regionOn(md, 15))  // Bayer[1][0], Ring[2].y, Quad[1].y, Quad[0].y, Half[1].x
+    CHECK(toString(r->prog.target, r->prog.inputs) == "1.0 * uv.y + (0.75 * uv.x + 1.0 * uv.y) * gScale + 0.0 + 0.5");
+  else
+    CHECK(false);
+  CHECK(regionOn(md, 16) == nullptr);  // a[i][j] is never a region input (its text would be the flat index)
   const auto obs = regionsOf("sopt_obs.hlsl", false);
   CHECK(regionOn(obs, 15) != nullptr);  // OBS Studio: brace initializers, -NEG(-1)
   const fx::Region* inv = regionOn(obs, 17);  // a likely range from the name: an inverse size

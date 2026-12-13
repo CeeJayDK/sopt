@@ -50,6 +50,7 @@ namespace reshadefx
 			_ignore_keywords = lexer._ignore_keywords;
 			_escape_string_literals = lexer._escape_string_literals;
 			sopt_glsl = lexer.sopt_glsl;
+			sopt_hlsl = lexer.sopt_hlsl;
 			_ignore_line_directives = lexer._ignore_line_directives;
 
 			return *this;
@@ -111,6 +112,8 @@ namespace reshadefx
 	public:
 		/// sopt (GLSL mode): ReShade FX keywords that GLSL leaves free stay identifiers (float linear = ...).
 		bool sopt_glsl = false;
+		/// sopt (HLSL mode): words ReShade FX reserves and HLSL leaves free stay identifiers (uint packed = ...).
+		bool sopt_hlsl = false;
 	private:
 		bool _escape_string_literals;
 	};

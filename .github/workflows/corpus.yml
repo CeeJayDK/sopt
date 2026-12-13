@@ -14,6 +14,9 @@ on:
       args:
         description: extra sopt-fx arguments (A/B runs, e.g. --max-inputs 8 --max-slots 16)
         default: ""
+      timeout:
+        description: seconds per sopt-fx run before it is stopped (normal and easy each; the job stops at 6 h)
+        default: "6000"
   schedule:
     - cron: "0 3 6 * *"  # monthly
   push:
@@ -46,7 +49,7 @@ jobs:
   package:
     needs: prepare
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       max-parallel: 20
@@ -62,11 +65,12 @@ jobs:
           ID: ${{ matrix.id }}
           SECONDS_EACH: ${{ inputs.time || '1' }}
           ARGS: ${{ inputs.args }}
+          RUN_TIMEOUT: ${{ inputs.timeout || '6000' }}
         run: |
           chmod +x build/sopt-fx
           python3 -I tools/corpus/effect_packages.py install EffectPackages.ini "$RUNNER_TEMP/corpus" "$ID"
           python3 -I tools/corpus/effect_packages.py run "$RUNNER_TEMP/corpus" build/sopt-fx "out/$ID" \
-            --time "$SECONDS_EACH" --timeout 6000 --args "$ARGS"
+            --time "$SECONDS_EACH" --timeout "$RUN_TIMEOUT" --args "$ARGS"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
