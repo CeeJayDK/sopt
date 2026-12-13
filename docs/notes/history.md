@@ -3347,3 +3347,10 @@ Compared with the family's expected values and with earlier reports of the same 
   Then: HLSL half / halfN / halfNxM read as float (lexer), a scalar initializes a whole matrix (sopt_fill): DX 247 files,
   558 regions. WickedEngine's globals.hlsli still fails on wave intrinsics (611, 621), qmul overloads (1963) and two
   reserved words (1654, 2440).
+- DXC check of SM6 variants (2026-12-13, DXC 1.10.2611): sopt-fx --time 3 on DirectX-Graphics-Samples (247 files,
+  558 regions): 35 statements cheaper in 22 files (2589 -> 2037 on nvidia-ampere), 406 variant parses ok. Every written
+  .hlsl (58 entry points, headers through their includers) compiled with dxc -HV 2021 for SOPT_GROUP 0 and 1, with the
+  entry / profile that compiles the original: 0 failures. DXIL instruction counts original -> variant: 36 fewer,
+  19 same, 3 more (total 14089 -> 14001). The 3 (MiniEngine MotionBlurPrePassCS, CameraMotionBlurPrePass(LinearZ)CS):
+  floor(0.25 * w * 3.0) -> float(uint(w * 0.75)) (w >= 0) saves a multiply, but DXIL has two conversions for floor's
+  one; DXIL counts are not GPU cost (measure before changing anything).
