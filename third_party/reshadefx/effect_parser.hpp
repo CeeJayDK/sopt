@@ -166,6 +166,8 @@ namespace reshadefx
 		uint32_t sopt_handle_shape(sopt_resource res, const location &loc);
 		void sopt_handle_value(uint32_t shape, const location &loc, expression &exp);
 		std::vector<sopt_resource> _sopt_shapes;
+		std::vector<uint32_t> _sopt_decl_dims; // inner dimensions of the last multi-dimensional array declared
+		bool sopt_fill(expression &initializer, const type &target);
 		std::unordered_map<std::string, uint32_t> _sopt_shape_keys;
 		std::unordered_map<std::string, unsigned int> _sopt_sampler_names; // skipped sampler declarations: array dims
 

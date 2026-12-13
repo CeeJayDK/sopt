@@ -1069,6 +1069,7 @@ bool reshadefx::parser::parse_array_length(type &type)
 		return true;
 	// Reset array length to zero before checking if one exists
 	type.array_length = 0;
+	_sopt_decl_dims.clear();
 
 	if (accept('['))
 	{
@@ -1097,6 +1098,25 @@ bool reshadefx::parser::parse_array_length(type &type)
 		{
 			return false;
 		}
+	}
+
+	// sopt: HLSL multi-dimensional arrays are flattened (T a[N][M] is T a[N * M], a[i][j] reads a[i * M + j]); the
+	// inner dimensions go with the declared name (symbol / member sopt_dims)
+	while (sopt_hlsl && type.array_length != 0 && accept('['))
+	{
+		expression length_exp;
+		if (!parse_expression(length_exp) || !expect(']'))
+			return false;
+		if (!length_exp.is_constant || !(length_exp.type.is_scalar() && length_exp.type.is_integral()) ||
+			length_exp.constant.as_uint[0] < 1 || length_exp.constant.as_uint[0] > 65536)
+		{
+			error(length_exp.location, 3058, "array dimensions must be literal scalar expressions");
+			return false;
+		}
+		_sopt_decl_dims.push_back(length_exp.constant.as_uint[0]);
+		if (!type.is_unbounded_array())
+			type.array_length *= length_exp.constant.as_uint[0];
+		type.qualifiers |= type::q_sopt_flat;
 	}
 
 	// Multi-dimensional arrays are not supported
@@ -1275,6 +1295,7 @@ bool reshadefx::parser::parse_struct()
 				accept(';');
 				return false;
 			}
+			member.sopt_dims = _sopt_decl_dims;
 
 			if (member.type.is_unbounded_array())
 			{
@@ -1868,6 +1889,7 @@ bool reshadefx::parser::parse_function(type type, std::string name, shader_type 
 			consume_until(')');
 			break;
 		}
+		param.sopt_dims = _sopt_decl_dims;
 
 		if (param.type.is_unbounded_array())
 		{
@@ -2106,7 +2128,9 @@ bool reshadefx::parser::parse_function(type type, std::string name, shader_type 
 
 	for (const member_type &param : info.parameter_list)
 	{
-		if (!insert_symbol(param.name, { symbol_type::variable, param.id, param.type }))
+		reshadefx::symbol param_symbol = { symbol_type::variable, param.id, param.type };
+		param_symbol.sopt_dims = param.sopt_dims;
+		if (!insert_symbol(param.name, param_symbol))
 		{
 			_codegen->leave_function();
 
@@ -2214,6 +2238,7 @@ bool reshadefx::parser::parse_variable(type type, std::string name, bool global)
 	// The variable name may be followed by an optional array size expression
 	if (!parse_array_length(type))
 		return false;
+	const std::vector<uint32_t> sopt_dims = _sopt_decl_dims;
 
 	bool parse_success = true;
 	expression initializer;
@@ -2310,25 +2335,10 @@ bool reshadefx::parser::parse_variable(type type, std::string name, bool global)
 				}
 			}
 
-			// sopt: HLSL float3 x = { 0.0, 0.0, 0.0 };: a brace list of literals for a vector or matrix (OBS Studio's effects)
-			if (sopt_hlsl && initializer.is_constant && initializer.type.is_array() && initializer.type.rows == 1 && initializer.type.cols == 1 && !type.is_array() &&
-				(type.is_vector() || type.is_matrix()) && initializer.type.array_length == type.components() &&
-				initializer.constant.array_data.size() == type.components())
-			{
-				reshadefx::constant value = {};
-				for (unsigned int i = 0; i < type.components(); ++i)
-				{
-					const reshadefx::constant &e = initializer.constant.array_data[i];
-					if (type.is_floating_point())
-						value.as_float[i] = initializer.type.is_floating_point() ? e.as_float[0] :
-							initializer.type.is_signed() ? static_cast<float>(e.as_int[0]) : static_cast<float>(e.as_uint[0]);
-					else
-						value.as_uint[i] = initializer.type.is_floating_point() ? static_cast<uint32_t>(static_cast<int32_t>(e.as_float[0])) : e.as_uint[0];
-				}
-				reshadefx::type value_type = type;
-				value_type.qualifiers = 0;
-				initializer.reset_to_rvalue_constant(initializer.location, value, value_type);
-			}
+			// sopt: HLSL brace lists fill their target component by component (nested braces flattened):
+			// float3 x = { 0, 0, 0 }; (OBS Studio's effects), float2 r[2] = { { 1, 2 }, { 3, 4 } };
+			if (sopt_hlsl && !sopt_fill(initializer, type))
+				return false;
 
 			// Check type compatibility
 			if ((!type.is_unbounded_array() && initializer.type.array_length != type.array_length) || !type::rank(initializer.type, type))
@@ -2761,6 +2771,7 @@ bool reshadefx::parser::parse_variable(type type, std::string name, bool global)
 			type.has(type::q_groupshared) ? 0 : _codegen->emit_load(initializer));
 	}
 
+	symbol.sopt_dims = sopt_dims;
 	// Insert the symbol into the symbol table
 	if (!insert_symbol(name, symbol, global))
 	{
@@ -4536,4 +4547,68 @@ bool reshadefx::parser::sopt_glsl_intrinsic(const std::string &name, const locat
 		return false;
 	}
 	return sopt_parse_text(text, loc, &exp);
+}
+
+// sopt: an HLSL brace list of scalars (nested braces flattened) for a vector, a matrix or an array of them: one value
+// per element, built from the scalars in order (row by row for matrices). Other initializers are left as they are.
+bool reshadefx::parser::sopt_fill(expression &initializer, const type &target)
+{
+	type element = target;
+	element.array_length = 0;
+	element.qualifiers = 0;
+	const unsigned int count = element.components();
+	const type &from = initializer.type;
+	if (!from.is_array() || from.is_unbounded_array() || from.rows != 1 || from.cols != 1 || !from.is_numeric() ||
+		!element.is_numeric() || count < 2 || from.array_length % count != 0 ||
+		(target.is_bounded_array() ? from.array_length != target.array_length * count : !target.is_array() && from.array_length != count))
+		return true;
+
+	const unsigned int elements = from.array_length / count;
+	type scalar = element;
+	scalar.rows = scalar.cols = 1;
+	type result_type = element;
+	if (target.is_array())
+		result_type.array_length = elements;
+
+	if (initializer.is_constant)
+	{
+		constant result = {};
+		for (unsigned int e = 0; e < elements; ++e)
+		{
+			constant value = {};
+			for (unsigned int k = 0; k < count; ++k)
+			{
+				expression component = initializer;
+				component.add_constant_index_access(e * count + k);
+				component.add_cast_operation(scalar);
+				value.as_uint[k] = component.constant.as_uint[0];
+			}
+			if (target.is_array())
+				result.array_data.push_back(value);
+			else
+				result = value;
+		}
+		initializer.reset_to_rvalue_constant(initializer.location, std::move(result), result_type);
+		return true;
+	}
+
+	std::vector<expression> values;
+	for (unsigned int e = 0; e < elements; ++e)
+	{
+		std::vector<expression> components;
+		for (unsigned int k = 0; k < count; ++k)
+		{
+			expression &component = components.emplace_back(initializer);
+			component.add_constant_index_access(e * count + k);
+			component.add_cast_operation(scalar);
+			component.reset_to_rvalue(component.location, _codegen->emit_load(component), scalar);
+		}
+		expression &value = values.emplace_back();
+		value.reset_to_rvalue(initializer.location, _codegen->emit_construct(initializer.location, element, components), element);
+	}
+	if (target.is_array())
+		initializer.reset_to_rvalue(initializer.location, _codegen->emit_construct(initializer.location, result_type, values), result_type);
+	else
+		initializer = values[0];
+	return true;
 }

@@ -1637,6 +1637,13 @@ TEST(fx_hlsl_glsl_extras) {
   CHECK(regionOn(handles, 9) != nullptr);   // texture and sampler parameters
   CHECK(regionOn(handles, 14) != nullptr);  // a local texture from a struct method returning one
   CHECK(regionOn(handles, 15) == nullptr);  // a read with no plain name (Method().Sample(...)) ends the region
+  const auto md = regionsOf("sopt_multidim.hlsl", false);  // flattened multi-dimensional arrays, nested braces
+  CHECK(regionOn(md, 13) != nullptr);
+  if (const fx::Region* r = regionOn(md, 14))  // Bayer[1][0], Ring[2].y, Quad[1].y, Quad[0].y
+    CHECK(toString(r->prog.target, r->prog.inputs) == "1.0 * uv.y + (0.75 * uv.x + 1.0 * uv.y) * gScale + 0.0");
+  else
+    CHECK(false);
+  CHECK(regionOn(md, 15) == nullptr);  // a[i][j] is never a region input (its text would be the flat index)
   const auto obs = regionsOf("sopt_obs.hlsl", false);
   CHECK(regionOn(obs, 15) != nullptr);  // OBS Studio: brace initializers, -NEG(-1)
   const fx::Region* inv = regionOn(obs, 17);  // a likely range from the name: an inverse size

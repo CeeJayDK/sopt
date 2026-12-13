@@ -3338,3 +3338,9 @@ Compared with the family's expected values and with earlier reports of the same 
   source text (`tex.Sample(s, uv)`); a read with no plain name (`m.GetTexture().Sample(...)`) ends the region; a
   handle is never a region input ("resource handle"). `static` on functions is accepted (HLSL ignores it).
   Corpus: WickedEngine now stops at multi-dimensional arrays (globals.hlsli BayerMatrix8_sincos[8][8]).
+- HLSL multi-dimensional arrays (2026-12-13): T a[N][M] is flattened to T a[N * M] (type q_sopt_flat; inner dims on
+  the symbol / struct member / parameter: sopt_dims), a[i][j] reads a[i * M + j] (folded for constant indices); a row
+  a[i] used as a value is an error. Nested braces in initializers are flattened and fill vectors, matrices and arrays
+  of them component by component (sopt_fill; was the OBS vector / matrix case). Reads of flattened arrays are never
+  region inputs ("multi-dimensional array"). Corpus: DirectX-Graphics-Samples 227 -> 241 files, 516 -> 554 regions;
+  WickedEngine next stops at half2x2 (globals.hlsli 1916), a DX file at float4x4 Quad = 0.0 (scalar to matrix).

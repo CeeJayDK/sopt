@@ -43,6 +43,7 @@ namespace reshadefx
 		reshadefx::type type = {};
 		reshadefx::constant constant = {};
 		const reshadefx::function *function = nullptr;
+		std::vector<uint32_t> sopt_dims; // sopt: the inner dimensions of a flattened multi-dimensional array
 	};
 	struct scoped_symbol : symbol
 	{

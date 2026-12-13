@@ -1106,6 +1106,7 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 	location location = _token_next.location;
 
 	const bool precise = exp.type.has(type::q_precise);
+	std::vector<uint32_t> sopt_dims; // inner dimensions of the flattened array just named (parse_array_length)
 
 	// Check if a prefix operator exists
 	if (accept_unary_op())
@@ -1270,6 +1271,20 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 				return false;
 			}
 
+			// sopt: HLSL nested braces are flattened ({ { 1, 2 }, { 3, 4 } } is { 1, 2, 3, 4 }, see sopt_fill)
+			if (sopt_hlsl && element_exp.type.is_bounded_array())
+			{
+				const expression nested = std::move(element_exp);
+				elements.pop_back();
+				for (unsigned int k = 0; k < nested.type.array_length; ++k)
+				{
+					expression &part = elements.emplace_back(nested);
+					part.add_constant_index_access(k);
+					is_constant &= part.is_constant;
+					composite_type = type::merge(composite_type, part.type);
+				}
+				continue;
+			}
 			if (element_exp.type.is_array())
 			{
 				error(element_exp.location, 3119, "arrays cannot be multi-dimensional");
@@ -1611,6 +1626,7 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 			assert(symbol.id != 0);
 			// Simply return the pointer to the variable, dereferencing is done on site where necessary
 			exp.reset_to_lvalue(location, symbol.id, symbol.type);
+			sopt_dims = symbol.sopt_dims;
 
 			if (_codegen->_current_function != nullptr &&
 				symbol.scope.level == symbol.scope.namespace_level &&
@@ -1636,6 +1652,7 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 		{
 			// Constants are loaded into the access chain
 			exp.reset_to_rvalue_constant(location, symbol.constant, symbol.type);
+			sopt_dims = symbol.sopt_dims;
 		}
 		else if (symbol.op == symbol_type::sopt_named)
 		{
@@ -1670,6 +1687,8 @@ sopt_postfix:
 	while (!peek(tokenid::end_of_file))
 	{
 		location = _token_next.location;
+		const std::vector<uint32_t> dims = std::move(sopt_dims); // only for an index right after the name
+		sopt_dims.clear();
 
 		// sopt: a method or index on a resource handle (a parameter, return value, local or struct member)
 		if (sopt_hlsl && exp.type.base == type::t_uint && exp.type.struct_definition != 0 && !exp.type.is_array() &&
@@ -1855,6 +1874,7 @@ sopt_postfix:
 
 				// Add field index to current access chain
 				exp.add_member_access(static_cast<unsigned int>(member_index), member_list[member_index].type);
+				sopt_dims = member_list[member_index].sopt_dims;
 			}
 			else if (exp.type.is_scalar())
 			{
@@ -1912,6 +1932,40 @@ sopt_postfix:
 			{
 				error(index_exp.location, 3120, "invalid type for index - index must be an integer scalar");
 				return false;
+			}
+
+			// sopt: a[i][j] of a flattened multi-dimensional array reads a[i * M + j]
+			for (size_t d = 0; d < dims.size() && exp.type.is_array(); ++d)
+			{
+				expression inner;
+				if (!peek('['))
+				{
+					error(location, 3000, "sopt: a row of a multi-dimensional array used as a value");
+					return false;
+				}
+				consume();
+				if (!parse_expression(inner) || !expect(']'))
+					return false;
+				if (!inner.type.is_scalar() || !inner.type.is_integral())
+				{
+					error(inner.location, 3120, "invalid type for index - index must be an integer scalar");
+					return false;
+				}
+				const type uint_type = { type::t_uint, 1, 1 };
+				index_exp.add_cast_operation(uint_type);
+				inner.add_cast_operation(uint_type);
+				if (index_exp.is_constant && inner.is_constant)
+				{
+					index_exp.reset_to_rvalue_constant(index_exp.location, index_exp.constant.as_uint[0] * dims[d] + inner.constant.as_uint[0]);
+				}
+				else
+				{
+					const codegen::id scaled = _codegen->emit_binary_op(location, tokenid::star, uint_type, uint_type,
+						_codegen->emit_load(index_exp), _codegen->emit_constant(uint_type, dims[d]));
+					const codegen::id sum = _codegen->emit_binary_op(location, tokenid::plus, uint_type, uint_type,
+						scaled, _codegen->emit_load(inner));
+					index_exp.reset_to_rvalue(index_exp.location, sum, uint_type);
+				}
 			}
 
 			// Add index expression to current access chain
