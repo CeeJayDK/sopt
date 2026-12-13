@@ -2884,6 +2884,28 @@ uint32_t Extractor::build(uint32_t id, ExprBuilder& b) {
           a[k] = b.op(Op::Select, a[k], b.constant(1.0f), b.constant(0.0f));
       }
       if (info(op).shape == Shape::Comp) scalarizeConstants(a, v.args.size(), b);
+      // pow with a constant whole exponent n is the multiply chain fxc and ReShade 6.9 write (|n| <= 512, at most 9
+      // multiplies, 5 for n < 0, then 1.0 / chain); GLSL drivers are not known to, so GLSL keeps pow.
+      if (op == Op::Pow && !fx_.glsl && b.nodes()[a[1]].op == Op::Const) {
+        const Node& e = b.nodes()[a[1]];
+        const float n = e.value[0];
+        bool whole = n != 0.0f && n >= -512.0f && n <= 512.0f && n == std::trunc(n);
+        for (unsigned k = 1; k < width(e.type); ++k) whole = whole && e.value[k] == n;
+        const unsigned m = static_cast<unsigned>(std::fabs(n));
+        unsigned muls = 0;
+        for (unsigned k = m; k > 1; k >>= 1) muls += 1 + (k & 1);
+        if (whole && muls <= (n < 0 ? 5u : 9u)) {
+          uint32_t chain = 0, base = a[0];
+          bool any = false;
+          for (unsigned k = m; k != 0; k >>= 1) {
+            if (k & 1) chain = any ? b.op(Op::Mul, chain, base) : base, any = true;
+            if (k > 1) base = b.op(Op::Mul, base, base);
+          }
+          const float ones[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+          r = n > 0 ? chain : b.op(Op::Div, b.constant(b.nodes()[chain].type, ones), chain);
+          break;
+        }
+      }
       r = b.op(op, a[0], a[1], a[2]);
       break;
     }
