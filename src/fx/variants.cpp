@@ -948,11 +948,12 @@ void saveRunCache(const fs::path& path, const RunCache& cache) {
 }
 
 std::string culpritSwitch(const std::string& parseError, const std::map<std::string, std::string>& where) {
-  static const std::regex at(R"((\S+\.fxh?)\((\d+), \d+\): error)");
+  // ReShade's file(line, col): error, or DXC's file:line:col: error
+  static const std::regex at(R"((\S+\.[A-Za-z]+)(?:\((\d+), \d+\)|:(\d+):\d+): (?:fatal )?error)");
   std::smatch m;
   if (!std::regex_search(parseError, m, at)) return "";
   std::ifstream in(pathFrom(m[1].str()));
-  const int n = std::stoi(m[2].str());
+  const int n = std::stoi(m[m[2].matched ? 2 : 3].str());
   std::vector<std::string> open;  // per open #if: its #if / #elif lines
   std::string line;
   for (int l = 1; l <= n && std::getline(in, line); ++l) {

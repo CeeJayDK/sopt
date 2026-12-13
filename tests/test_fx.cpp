@@ -1644,6 +1644,19 @@ TEST(fx_hlsl_glsl_extras) {
   else
     CHECK(false);
   CHECK(regionOn(md, 16) == nullptr);  // a[i][j] is never a region input (its text would be the flat index)
+  {  // ReShade FX 6.9: brace initializers, 'h' literals, isfinite; pow with a constant whole exponent as a multiply chain
+    std::string err;
+    auto e = fx::loadEffect(fs::path(SOPT_TESTS_DIR) / "fx" / "sopt_reshade69.fx", fx::LoadOptions(), err);
+    CHECK(e != nullptr);
+    fx::SkipCount sk;
+    const auto r69 = e ? fx::extractRegions(*e, nullptr, fx::RegionOptions(), sk) : std::vector<fx::Region>{};
+    const char* want[] = {"0.5 * uv.x + 0.75", "uv.x * uv.x + 1.0 / (uv.y * uv.y) * Strength", "s.a * 0.5 + 0.5 * uv.y",
+                          "abs(uv.x) <= 3.4028235e+38 ? uv.x * Strength : uv.y"};
+    for (uint32_t line = 9; line <= 12; ++line) {
+      const fx::Region* r = regionOn(r69, line);
+      CHECK(r != nullptr && toString(r->prog.target, r->prog.inputs) == want[line - 9]);
+    }
+  }
   const auto obs = regionsOf("sopt_obs.hlsl", false);
   CHECK(regionOn(obs, 15) != nullptr);  // OBS Studio: brace initializers, -NEG(-1)
   const fx::Region* inv = regionOn(obs, 17);  // a likely range from the name: an inverse size

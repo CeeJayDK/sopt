@@ -1,5 +1,9 @@
 # ReShade FX intrinsics: what is missing, and how the workarounds hold up
 
+**Status in ReShade 6.9 (source of 2026-12-13):** done: `isfinite`, `round` as `roundEven` / `RoundEven` (3.1),
+NaN-safe `saturate` / `clamp` / `min` / `max` in SPIR-V (3.4), `uint` `min` / `max`. Not yet: `fmod`, `clip`, `mod`,
+`asinh` / `acosh` / `atanh`, pack / unpack, `smoothstep` with edge0 >= edge1 (3.3); 3.2 (`clamp` with min > max) unclear.
+
 A report for crosire. Checked against ReShade 6.8.0's source (`effect_symbol_table_intrinsics.inl`,
 `effect_codegen_hlsl.cpp`, `effect_codegen_glsl.cpp`, `effect_codegen_spirv.cpp`) and REFERENCE.md, the HLSL (SM5)
 intrinsic list and GLSL 4.60. The GPU code below was produced with fxc (`d3dcompiler_47`, constants read as hex) and

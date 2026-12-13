@@ -3,6 +3,9 @@ Two small changes to ReShade's internal shaders (patch against v6.8.0 attached,
 superoptimizer over ReShade's own shaders, and both were tested on a GTX 1660; the copy change
 also on an Intel Iris 540.
 
+**Status in ReShade 6.9 (source of 2026-12-13):** none of these are in; the internal shaders are unchanged apart from
+the HDR overlay shader.
+
 **1. copy_ps.hlsl: `Load` instead of `Sample` (D3D10/11/12)**
 
 This shader copies the resolve texture back into the back buffer every frame when the back

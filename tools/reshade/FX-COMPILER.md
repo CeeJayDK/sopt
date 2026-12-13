@@ -2,6 +2,9 @@ Two bugs in ReShade's FX compiler (6.8.0), found while running shaders from othe
 FFmpeg) through SweetOpt, which uses ReShade's preprocessor and parser. Each has a small repro effect next to
 this file and a proposed fix (both in SweetOpt's copy of the compiler since 0.8.3, tests pass).
 
+**Status in ReShade 6.9 (source of 2026-12-13):** 2 (two pragmas in a row) is fixed. 1 (macro minus) is not:
+`sopt_MacroMinus.fx` still fails with X3025.
+
 **1. A macro argument merges with the operator before it**
 
 ```hlsl

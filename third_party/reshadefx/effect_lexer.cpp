@@ -1198,7 +1198,7 @@ void reshadefx::lexer::parse_numeric_literal(token &tok) const
 		end++; // Consume the suffix
 		tok.id = tokenid::uint_literal;
 	}
-	else if (*end == 'F' || *end == 'f' || *end == 'L' || *end == 'l')
+	else if (*end == 'F' || *end == 'f' || *end == 'L' || *end == 'l' || *end == 'H' || *end == 'h') // 'h' (half): ReShade 6.9
 	{
 		end++; // Consume the suffix
 		tok.id = tokenid::float_literal;

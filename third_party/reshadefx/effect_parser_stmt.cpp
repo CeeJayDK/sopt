@@ -2338,7 +2338,7 @@ bool reshadefx::parser::parse_variable(type type, std::string name, bool global)
 			// sopt: HLSL brace lists fill their target component by component (nested braces flattened):
 			// float3 x = { 0, 0, 0 }; (OBS Studio's effects), float2 r[2] = { { 1, 2 }, { 3, 4 } };
 			// float4x4 m = 0.0;
-			if (sopt_hlsl && !sopt_fill(initializer, type))
+			if (!sopt_glsl && !sopt_fill(initializer, type))
 				return false;
 
 			// Check type compatibility
@@ -4559,6 +4559,50 @@ bool reshadefx::parser::sopt_fill(expression &initializer, const type &target)
 	element.qualifiers = 0;
 	const unsigned int count = element.components();
 	const type &from = initializer.type;
+
+	// A struct (ReShade FX 6.9 too): its members from the list's components in order (numeric members only)
+	if (target.is_struct() && !target.is_array() && from.is_bounded_array() && from.is_numeric() && !from.is_matrix())
+	{
+		const std::vector<member_type> members = _codegen->get_struct(target.struct_definition).member_list;
+		unsigned int total = 0;
+		for (const member_type &m : members)
+		{
+			if (!m.type.is_numeric() || m.type.is_array())
+				return true;
+			total += m.type.components();
+		}
+		const unsigned int per = from.components();
+		if (total != from.array_length * per)
+			return true;
+		std::vector<expression> values;
+		unsigned int next = 0;
+		for (const member_type &m : members)
+		{
+			type member = m.type;
+			member.qualifiers = 0;
+			type scalar = member;
+			scalar.rows = scalar.cols = 1;
+			std::vector<expression> components;
+			for (unsigned int k = 0; k < member.components(); ++k, ++next)
+			{
+				expression &component = components.emplace_back(initializer);
+				component.add_constant_index_access(next / per);
+				if (per > 1)
+					component.add_constant_index_access(next % per);
+				component.add_cast_operation(scalar);
+				component.reset_to_rvalue(component.location, _codegen->emit_load(component), scalar);
+			}
+			expression &value = values.emplace_back();
+			if (components.size() == 1)
+				value = components[0];
+			else
+				value.reset_to_rvalue(initializer.location, _codegen->emit_construct(initializer.location, member, components), member);
+		}
+		type result = target;
+		result.qualifiers = 0;
+		initializer.reset_to_rvalue(initializer.location, _codegen->emit_construct(initializer.location, result, values), result);
+		return true;
+	}
 	if (from.is_scalar() && target.is_matrix() && !target.is_array()) // float4x4 m = 0.0;: every component
 	{
 		type scalar = element;

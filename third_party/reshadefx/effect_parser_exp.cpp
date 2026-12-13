@@ -1271,8 +1271,8 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 				return false;
 			}
 
-			// sopt: HLSL nested braces are flattened ({ { 1, 2 }, { 3, 4 } } is { 1, 2, 3, 4 }, see sopt_fill)
-			if (sopt_hlsl && element_exp.type.is_bounded_array())
+			// sopt: HLSL (and ReShade FX 6.9) nested braces are flattened ({ { 1, 2 }, { 3, 4 } } is { 1, 2, 3, 4 }, see sopt_fill)
+			if (!sopt_glsl && element_exp.type.is_bounded_array())
 			{
 				const expression nested = std::move(element_exp);
 				elements.pop_back();
@@ -1300,6 +1300,42 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 
 			is_constant &= element_exp.is_constant; // Result is only constant if all arguments are constant
 			composite_type = type::merge(composite_type, element_exp.type);
+		}
+
+		// sopt: HLSL (and ReShade FX 6.9): a list mixing scalars, vectors and matrices is read component by component
+		// ({ x, float2(1, 2) } is { x, 1, 2 }; sopt_fill builds the variable's type from it)
+		if (!sopt_glsl && elements.size() > 1)
+		{
+			bool mixed = false, numeric = true;
+			for (const expression &e : elements)
+			{
+				numeric &= e.type.is_numeric();
+				mixed |= e.type.rows != elements[0].type.rows || e.type.cols != elements[0].type.cols;
+			}
+			if (mixed && numeric)
+			{
+				std::vector<expression> parts;
+				for (const expression &e : elements)
+				{
+					if (e.type.is_scalar())
+					{
+						parts.push_back(e);
+						continue;
+					}
+					for (unsigned int r = 0; r < (e.type.is_matrix() ? e.type.rows : 1u); ++r)
+						for (unsigned int c = 0; c < (e.type.is_matrix() ? e.type.cols : e.type.rows); ++c)
+						{
+							expression &part = parts.emplace_back(e);
+							if (e.type.is_matrix())
+								part.add_constant_index_access(r);
+							part.add_constant_index_access(c);
+						}
+				}
+				elements = std::move(parts);
+				composite_type = { type::t_void, 1, 1 };
+				for (const expression &e : elements)
+					composite_type = type::merge(composite_type, e.type);
+			}
 		}
 
 		// Constant arrays can be constructed at compile time
@@ -1565,7 +1601,7 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 				return false;
 			sopt_handle_value(shape, location, exp);
 		}
-		else if (sopt_hlsl && !symbol.id && peek('(') && sopt_hlsl_intrinsic_name(identifier))
+		else if ((sopt_hlsl || (!sopt_glsl && identifier == "isfinite")) && !symbol.id && peek('(') && sopt_hlsl_intrinsic_name(identifier)) // isfinite: ReShade 6.9
 		{
 			if (!sopt_hlsl_intrinsic(identifier, location, exp))
 				return false;
@@ -2345,6 +2381,9 @@ bool reshadefx::parser::parse_expression_assignment(expression &lhs_exp)
 			lhs_exp.reset_to_rvalue(lhs_exp.location, product_value, lhs_exp.type);
 			return true;
 		}
+		// sopt: x = { ... } (HLSL, ReShade FX 6.9): the list fills x (see sopt_fill)
+		if (!sopt_glsl && op == static_cast<tokenid>('=') && !sopt_fill(rhs_exp, lhs_exp.type))
+			return false;
 		if (!type::rank(lhs_exp.type, rhs_exp.type))
 		{
 			error(rhs_exp.location, 3020, "cannot convert these types (from " + rhs_exp.type.description() + " to " + lhs_exp.type.description() + ')');

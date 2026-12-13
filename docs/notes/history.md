@@ -3354,3 +3354,17 @@ Compared with the family's expected values and with earlier reports of the same 
   19 same, 3 more (total 14089 -> 14001). The 3 (MiniEngine MotionBlurPrePassCS, CameraMotionBlurPrePass(LinearZ)CS):
   floor(0.25 * w * 3.0) -> float(uint(w * 0.75)) (w >= 0) saves a multiply, but DXIL has two conversions for floor's
   one; DXIL counts are not GPU cost (measure before changing anything).
+- ReShade 6.9 (2026-12-13; no v6.9.0 tag yet, compared v6.8.0 with crosire/reshade main 6090e31e): fixed from our
+  reports: two pragmas in a row, round -> roundEven (GLSL / SPIR-V), NaN-safe saturate / clamp / min / max in SPIR-V,
+  isfinite added; not fixed: macro minus (X3025), internal-shader patches, smoothstep edge order, fmod / clip / mod /
+  asinh... (status lines at the top of tools/reshade/FX-COMPILER.md, INTRINSICS.md, UPSTREAM.md). The HLSL codegen
+  writes [loop] instead of [fastopt] (so Wine bug 60588 only hits ReShade <= 6.8; 6.8 writes [fastopt] only for loops
+  the effect marks [loop]). New FX syntax supported by sopt's 6.8 parser (owner: sm6 merged first, then 6.9 apart):
+  brace lists for vectors / matrices / structs (also nested, and x = { ... }), the h literal suffix, isfinite (as fxc's
+  abs(x) <= FLT_MAX). pow with a constant whole exponent n is built as ReShade 6.9 and fxc write it: a multiply chain
+  (|n| <= 512, at most 9 multiplies, 1.0 / chain with at most 5 for n < 0); plain GLSL keeps pow. Not done: a full
+  merge of 6.9's parser (int / bool matrices removed, HLSL overload rules, recursion / duplicate-overload errors).
+- DXC in sopt-fx (owner, 2026-12-13: the SweetOpt download ships dxc.exe / dxcompiler.dll / dxil.dll from DXC
+  v1.10.2611, licenses in Docs\DXC-*): plain HLSL output is compiled with DXC (SM 6.6 per entry point stage, -HV 2021,
+  16-bit types if the original needs them) for every SOPT_GROUP; a variant DXC rejects is dropped like one that does
+  not parse ($SOPT_DXC, else dxc.exe next to sopt-fx). culpritSwitch reads DXC's file:line:col and any file extension.
