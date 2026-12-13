@@ -2337,6 +2337,7 @@ bool reshadefx::parser::parse_variable(type type, std::string name, bool global)
 
 			// sopt: HLSL brace lists fill their target component by component (nested braces flattened):
 			// float3 x = { 0, 0, 0 }; (OBS Studio's effects), float2 r[2] = { { 1, 2 }, { 3, 4 } };
+			// float4x4 m = 0.0;
 			if (sopt_hlsl && !sopt_fill(initializer, type))
 				return false;
 
@@ -4550,7 +4551,7 @@ bool reshadefx::parser::sopt_glsl_intrinsic(const std::string &name, const locat
 }
 
 // sopt: an HLSL brace list of scalars (nested braces flattened) for a vector, a matrix or an array of them: one value
-// per element, built from the scalars in order (row by row for matrices). Other initializers are left as they are.
+// per element, built from the scalars in order (row by row for matrices). A scalar for a matrix sets every component. Other initializers are left as they are.
 bool reshadefx::parser::sopt_fill(expression &initializer, const type &target)
 {
 	type element = target;
@@ -4558,6 +4559,28 @@ bool reshadefx::parser::sopt_fill(expression &initializer, const type &target)
 	element.qualifiers = 0;
 	const unsigned int count = element.components();
 	const type &from = initializer.type;
+	if (from.is_scalar() && target.is_matrix() && !target.is_array()) // float4x4 m = 0.0;: every component
+	{
+		type scalar = element;
+		scalar.rows = scalar.cols = 1;
+		initializer.add_cast_operation(scalar);
+		if (initializer.is_constant)
+		{
+			constant value = {};
+			for (unsigned int k = 0; k < count; ++k)
+				value.as_uint[k] = initializer.constant.as_uint[0];
+			initializer.reset_to_rvalue_constant(initializer.location, value, element);
+		}
+		else
+		{
+			const codegen::id value = _codegen->emit_load(initializer);
+			std::vector<expression> components(count);
+			for (expression &component : components)
+				component.reset_to_rvalue(initializer.location, value, scalar);
+			initializer.reset_to_rvalue(initializer.location, _codegen->emit_construct(initializer.location, element, components), element);
+		}
+		return true;
+	}
 	if (!from.is_array() || from.is_unbounded_array() || from.rows != 1 || from.cols != 1 || !from.is_numeric() ||
 		!element.is_numeric() || count < 2 || from.array_length % count != 0 ||
 		(target.is_bounded_array() ? from.array_length != target.array_length * count : !target.is_array() && from.array_length != count))

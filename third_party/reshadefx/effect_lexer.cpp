@@ -921,6 +921,13 @@ void reshadefx::lexer::parse_identifier(token &tok) const
 		static const std::string_view hlsl_free[] = { "packed", "external", "foreach", "cast", "asm_fragment", "this" };
 		if (sopt_hlsl && std::find(std::begin(hlsl_free), std::end(hlsl_free), tok.literal_as_string) != std::end(hlsl_free))
 			return;
+		// HLSL half, halfN, halfNxM: float (fxc, and DXC without 16-bit types)
+		if (sopt_hlsl && it->second == tokenid::reserved && tok.literal_as_string.rfind("half", 0) == 0)
+			if (const auto f = s_keyword_lookup.find("float" + tok.literal_as_string.substr(4)); f != s_keyword_lookup.end())
+			{
+				tok.id = f->second;
+				return;
+			}
 		tok.id = it->second;
 	}
 }
