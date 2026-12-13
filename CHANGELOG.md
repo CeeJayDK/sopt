@@ -11,6 +11,7 @@ docs/notes/history.md.
 - **No more silent stops:** if SweetOpt stops with an error, the menu now says so instead of just going back.
 - **Reads more modern HLSL:** shaders written for newer DirectX 12 projects (HLSL 2021: structs with functions,
   `select`, `typedef` and more) now load, and shaders whose main function has another name than `main` are found.
+- **Finds a little more:** the search tries the kinds of rewrites that paid off most in earlier runs first.
 
 ## 0.11.0
 

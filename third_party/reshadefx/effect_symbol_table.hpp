@@ -78,6 +78,8 @@ namespace reshadefx
 		/// Gets the current scope the symbol table operates in.
 		/// </summary>
 		const scope &current_scope() const { return _current_scope; }
+		// sopt: replaces the current scope (declaring globals from inside a function or namespace), returns the old one
+		scope sopt_swap_scope(scope s) { std::swap(s, _current_scope); return s; }
 
 		/// <summary>
 		/// Inserts an new symbol in the symbol table.

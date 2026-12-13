@@ -1660,6 +1660,8 @@ Extractor::Leaf& Extractor::leafOf(const Value& v, size_t& vecStart) {
   bool wide = var->type.has(reshadefx::type::q_sopt_wide);  // HLSL 64-bit integers are read as 32 bits
   for (const auto& op : v.chain) wide = wide || op.from.has(reshadefx::type::q_sopt_wide) || op.to.has(reshadefx::type::q_sopt_wide);
   if (wide) throw Unsupported("64-bit integer");
+  if (fx_.hlsl && var->type.base == reshadefx::type::t_uint && var->type.struct_definition != 0)
+    throw Unsupported("resource handle");  // an HLSL texture / buffer / sampler as a value (parser: _sopt_shapes)
   std::string text = varText(v.base);
   std::string semantic;
   reshadefx::type t = var->type;

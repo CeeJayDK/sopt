@@ -352,7 +352,7 @@ const CostModel kSearch{"search",
    1, 1, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 8,
    4, 4, 1},
   1, true};
-// Experimental order (--order-model search-found, owner 2026-12-04): kSearch with weights moved by what the faster
+// Default order since 2026-12-13 (A/B on packages 25 and 18, history): kSearch with weights moved by what the faster
 // forms of the 0.11.0 corpus run build (2282 unique pairs; times a form uses an op more than its original): div
 // 191 -> 8; rarely built ops later: round 2 / ceil 0 / trunc 0 -> 8, == 5 / != 9 -> 8, clamp 8 -> 8, sign 0 -> 12,
 // step 5 -> 12, exp 1 / log 0 / cos 0 -> 16, pow 2 -> 24. Mad 1115, mul 489, saturate 415, sub 320 stay cheapest.
@@ -597,7 +597,7 @@ const CostModel& defaultOrderFor(const CostModel& objective) {
                  &objective == &kNvidiaMaxwell2 || &objective == &kNvidiaMaxwell1 || &objective == &kNvidiaFermi || &objective == &kNvidiaPascal || &objective == &kNvidiaTuring || &objective == &kNvidiaTuringRtx || &objective == &kNvidiaAda || &objective == &kNvidiaAmpere ||
                  &objective == &kNvidiaBlackwell || &objective == &kIntelGen9 || &objective == &kIntelGen75 || &objective == &kIntelGen6 || &objective == &kIntelGen12 || &objective == &kIntelXe2 || &objective == &kAmdRdna2 ||
                  &objective == &kAmdRdna4 || &objective == &kAmdGcn5 || &objective == &kAmdGcn4 || &objective == &kAmdTerascale2
-             ? kSearch
+             ? kSearchFound
              : objective;
 }
 

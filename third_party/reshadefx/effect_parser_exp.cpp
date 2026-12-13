@@ -511,6 +511,34 @@ bool reshadefx::parser::accept_type_class(type &type)
 		}
 	}
 
+	if (sopt_hlsl && (peek(tokenid::identifier) || peek(tokenid::reserved)))
+	{
+		// Resources and samplers as values (parameters, returns, locals, struct members): uint handles (_sopt_shapes)
+		const std::string w = _token_next.literal_as_string;
+		const bool sampler = w == "SamplerState" || w == "SamplerComparisonState" || w == "RaytracingAccelerationStructure";
+		if (sampler || sopt_resource_word(w))
+		{
+			const location loc = _token_next.location;
+			consume();
+			std::string element;
+			if (!sampler && accept('<') && !sopt_template_text(element))
+				return false;
+			sopt_resource res = sopt_resource_shape(w, element);
+			if (sampler)
+				res.kind = 's';
+			const uint32_t shape = sopt_handle_shape(res, loc);
+			if (shape == 0)
+				return false;
+			const unsigned int qualifiers = type.qualifiers;
+			type = {};
+			type.base = type::t_uint;
+			type.rows = 1;
+			type.cols = 1;
+			type.qualifiers = qualifiers;
+			type.struct_definition = shape;
+			return true;
+		}
+	}
 	if (sopt_hlsl && peek(tokenid::identifier))
 	{
 		// SM 6.0 64-bit integers (uint64_t, int64_t3): 32-bit stand-ins marked q_sopt_wide
@@ -1500,8 +1528,10 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 
 		// sopt: an HLSL resource access (texture.Sample(sampler, uv), buffer[i], rwtexture[id] = value, ...) and HLSL
 		// intrinsics named differently in ReShade FX (barriers, Interlocked*)
+		// (a resource read, or the resource as a value, unless a numeric variable of that name hides it)
 		const sopt_resource *sopt_res = nullptr;
-		if (sopt_hlsl && (peek('.') || peek('[')))
+		if (sopt_hlsl && !(identifier == _sopt_raw_name && !peek('.') && !peek('[')) &&
+			!(symbol.id && symbol.op == symbol_type::variable && symbol.type.is_numeric()))
 			for (const auto &r : _sopt_resources)
 				if (r.name == identifier)
 					sopt_res = &r;
@@ -1509,6 +1539,16 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 		{
 			if (!sopt_hlsl_resource_access(*sopt_res, location, exp))
 				return false;
+		}
+		else if (sopt_hlsl && !symbol.id && _sopt_sampler_names.count(identifier) != 0)
+		{
+			// a sampler state (or an element of an array of them) as a value: a handle
+			sopt_resource sampler;
+			sampler.kind = 's';
+			const uint32_t shape = sopt_handle_shape(sampler, location);
+			if (shape == 0 || !sopt_skip_brackets())
+				return false;
+			sopt_handle_value(shape, location, exp);
 		}
 		else if (sopt_hlsl && !symbol.id && peek('(') && sopt_hlsl_intrinsic_name(identifier))
 		{
@@ -1630,6 +1670,21 @@ sopt_postfix:
 	while (!peek(tokenid::end_of_file))
 	{
 		location = _token_next.location;
+
+		// sopt: a method or index on a resource handle (a parameter, return value, local or struct member)
+		if (sopt_hlsl && exp.type.base == type::t_uint && exp.type.struct_definition != 0 && !exp.type.is_array() &&
+			exp.type.struct_definition <= _sopt_shapes.size() && (peek('.') || peek('[')))
+		{
+			const sopt_resource res = _sopt_shapes[exp.type.struct_definition - 1];
+			if (res.kind == 's')
+			{
+				error(location, 3000, "sopt: a method of a sampler state");
+				return false;
+			}
+			if (!sopt_hlsl_resource_access(res, location, exp))
+				return false;
+			continue;
+		}
 
 		// Check if a postfix operator exists
 		if (accept_postfix_op())

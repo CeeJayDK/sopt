@@ -214,7 +214,7 @@ enum : uint16_t {
 };
 uint16_t fuseBits(const CostModel& m);
 inline bool hasFolds(const CostModel& m) { return m.amdFolds || fuseBits(m) != 0; }
-// Enumeration order used when none is given: search for rdna3 and the nvidia / intel models, else the model.
+// Enumeration order used when none is given: search-found for the measured models, else the model.
 const CostModel& defaultOrderFor(const CostModel& objective);
 
 // Backend semantic profiles. The same FX source can evaluate differently:

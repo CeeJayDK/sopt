@@ -1739,6 +1739,8 @@ bool reshadefx::parser::parse_function(type type, std::string name, shader_type 
 	if (!expect('(')) // Functions always have a parameter list
 		return false;
 
+	if (sopt_hlsl) // HLSL allows (and ignores) static on functions
+		type.qualifiers &= ~type::q_static;
 	if ((type.qualifiers & ~type::q_sopt_wide) != 0)
 	{
 		error(function_location, 3047, '\'' + name + "': function return type cannot have any qualifiers");
@@ -3568,9 +3570,21 @@ bool reshadefx::parser::sopt_hlsl_declaration(bool &handled, bool &parse_success
 		word == "RaytracingAccelerationStructure")) // the last two are no ReShade FX words; a scene is only used by ray tracing calls
 	{
 		handled = true;
+		backup();
 		consume();
-		if (!expect(tokenid::identifier) || !sopt_skip_brackets())
+		if (!expect(tokenid::identifier))
 			return parse_success = false, true;
+		if (peek('(')) // a function returning a sampler: one returning a handle (accept_type_class)
+		{
+			restore();
+			handled = false;
+			return true;
+		}
+		unsigned int dims = 0;
+		const std::string sampler_name = _token.literal_as_string;
+		if (!sopt_skip_brackets(&dims))
+			return parse_success = false, true;
+		_sopt_sampler_names[sampler_name] = dims;
 		if (accept(':') && !((accept(tokenid::identifier) || expect(tokenid::reserved)) && sopt_skip_parens()))
 			return parse_success = false, true;
 		if (accept('{'))
@@ -3589,116 +3603,176 @@ bool reshadefx::parser::sopt_hlsl_declaration(bool &handled, bool &parse_success
 	//   structured buffers of a struct, Append / Consume buffers: a static global __sopt_buf_Name of the element
 	//     type; ByteAddressBuffer / RWByteAddressBuffer: a static uint4 __sopt_buf_Name (enough to parse; their
 	//     reads and writes end regions).
-	static const char *const resource_words[] = {
-		"Texture1D", "Texture2D", "Texture3D", "TextureCube", "Texture2DArray", "Texture1DArray", "TextureCubeArray",
-		"Texture2DMS", "Texture2DMSArray", "Buffer", "StructuredBuffer",
-		"RWTexture1D", "RWTexture2D", "RWTexture3D", "RWTexture2DArray", "RWBuffer", "RWStructuredBuffer",
-		"AppendStructuredBuffer", "ConsumeStructuredBuffer", "ByteAddressBuffer", "RWByteAddressBuffer" };
-	bool resource_word = false;
-	for (const char *const w : resource_words)
-		resource_word = resource_word || word == w;
-	if ((peek(tokenid::reserved) || peek(tokenid::identifier)) && resource_word)
+	if ((peek(tokenid::reserved) || peek(tokenid::identifier)) && sopt_resource_word(word))
 	{
 		handled = true;
+		backup();
 		consume();
-		const bool rw = word.rfind("RW", 0) == 0;
-		const bool byte_address = word.find("ByteAddress") != std::string::npos;
-		const bool buffer = word.find("Buffer") != std::string::npos;
-		const unsigned int dimension = (word.find("1D") != std::string::npos || buffer) ? 1 :
-			(word.find("3D") != std::string::npos || word == "RWTexture2DArray") ? 3 : 2;
-		std::string element = byte_address ? "uint4" : "float4";
-		if (accept('<'))
-		{
-			const size_t begin = _token_next.offset;
-			size_t end = begin;
-			for (int depth = 1; !peek(tokenid::end_of_file);)
-			{
-				if (peek('<'))
-					++depth;
-				if (peek('>') && --depth == 0)
-					break;
-				consume();
-				end = _token.offset + _token.length;
-			}
-			element = _lexer->input_string().substr(begin, end - begin);
-			if (!expect('>'))
-				return parse_success = false, true;
-		}
+		std::string element;
+		if (accept('<') && !sopt_template_text(element))
+			return parse_success = false, true;
 		if (!expect(tokenid::identifier))
 			return parse_success = false, true;
-		const std::string name = _token.literal_as_string;
+		if (peek('(')) // a function returning a resource: one returning a handle (accept_type_class)
+		{
+			restore();
+			handled = false;
+			return true;
+		}
+		sopt_resource res = sopt_resource_shape(word, element);
+		res.name = _token.literal_as_string;
 		const location name_location = _token.location;
-		unsigned int array_dims = 0;
-		if (!sopt_skip_brackets(&array_dims))
+		if (!sopt_skip_brackets(&res.array_dims))
 			return parse_success = false, true;
 		if (accept(':') && !((accept(tokenid::identifier) || expect(tokenid::reserved)) && sopt_skip_parens()))
 			return parse_success = false, true;
 		if (!expect(';'))
 			return parse_success = false, true;
-
-		// The element type: base 'f' / 'i' / 'u' and rows, or a struct (base 0).
-		std::string e = element;
-		for (const char *const q : { "unorm ", "snorm " })
-			if (e.rfind(q, 0) == 0)
-				e.erase(0, std::strlen(q));
-		while (!e.empty() && e.back() == ' ')
-			e.pop_back();
-		unsigned int rows = 1;
-		if (!e.empty() && e.back() >= '1' && e.back() <= '4')
-			rows = e.back() - '0', e.pop_back();
-		char base = 0;
-		if (e == "float" || e == "half" || e == "double" || e == "min16float" || e == "min10float")
-			base = 'f';
-		else if (e == "int" || e == "min16int" || e == "min12int")
-			base = 'i';
-		else if (e == "uint" || e == "min16uint" || e == "dword" || e == "bool")
-			base = 'u';
-
-		sopt_resource res;
-		res.name = name;
-		res.dimension = dimension;
-		res.rows = rows;
-		res.buffer = buffer;
-		res.base = base;
-		res.array_dims = array_dims;
-		if (array_dims != 0)
-			sopt_hlsl_array_dims[name] = array_dims;
-		const std::string d = std::to_string(dimension);
-		std::string text;
-		if (byte_address || base == 0 || word == "AppendStructuredBuffer" || word == "ConsumeStructuredBuffer")
-		{
-			res.kind = byte_address ? 'b' : 'g';
-			text = "static " + element + " __sopt_buf_" + name + "; static uint __sopt_cnt_" + name + ";";
-		}
-		else
-		{
-			const std::string scalar = base == 'f' ? "float" : base == 'i' ? "int" : "uint";
-			const std::string type = rows == 1 ? scalar : scalar + '4';
-			const std::string format = base == 'f' ? (rows == 1 ? "R32F" : "RGBA32F") :
-				base == 'i' ? (rows == 1 ? "R32I" : "RGBA32I") : (rows == 1 ? "R32U" : "RGBA32U");
-			if (rw)
-			{
-				res.kind = 'u';
-				text = "texture" + d + "D __sopt_rwtex" + std::to_string(rows) + '_' + name + " { Format = " + format +
-					"; }; storage" + d + "D<" + type + "> " + name + " { Texture = __sopt_rwtex" + std::to_string(rows) + '_' +
-					name + "; };";
-			}
-			else
-			{
-				res.kind = 't';
-				text = "texture" + d + "D " + name + " { Format = " + format + "; }; sampler" + d + "D<" + type +
-					"> __sopt_smp_" + name + " { Texture = " + name + "; };";
-			}
-		}
+		if (res.array_dims != 0)
+			sopt_hlsl_array_dims[res.name] = res.array_dims;
 		_sopt_resources.push_back(res);
 		if (res.kind == 't' || res.kind == 'u')
-			sopt_hlsl_fetch_names.push_back(name);
-		if (buffer && (res.kind == 't' || res.kind == 'u'))
-			sopt_hlsl_buffer_names.push_back(name);
-		parse_success = sopt_parse_text(text, name_location, nullptr);
+			sopt_hlsl_fetch_names.push_back(res.name);
+		if (res.buffer && (res.kind == 't' || res.kind == 'u'))
+			sopt_hlsl_buffer_names.push_back(res.name);
+		parse_success = sopt_declare_standins(res, name_location);
 		return true;
 	}
 	return true;
+}
+
+bool reshadefx::parser::sopt_resource_word(const std::string &word)
+{
+	static const char *const resource_words[] = {
+		"Texture1D", "Texture2D", "Texture3D", "TextureCube", "Texture2DArray", "Texture1DArray", "TextureCubeArray",
+		"Texture2DMS", "Texture2DMSArray", "Buffer", "StructuredBuffer",
+		"RWTexture1D", "RWTexture2D", "RWTexture3D", "RWTexture2DArray", "RWBuffer", "RWStructuredBuffer",
+		"AppendStructuredBuffer", "ConsumeStructuredBuffer", "ByteAddressBuffer", "RWByteAddressBuffer" };
+	for (const char *const w : resource_words)
+		if (word == w)
+			return true;
+	return false;
+}
+
+// sopt: the text up to the '>' that closes an accepted '<' (nested <> kept); consumes the '>'.
+bool reshadefx::parser::sopt_template_text(std::string &text)
+{
+	const size_t begin = _token_next.offset;
+	size_t end = begin;
+	for (int depth = 1; !peek(tokenid::end_of_file);)
+	{
+		if (peek('<'))
+			++depth;
+		if (peek('>') && --depth == 0)
+			break;
+		consume();
+		end = _token.offset + _token.length;
+	}
+	text = _lexer->input_string().substr(begin, end - begin);
+	return expect('>');
+}
+
+// sopt: the shape of resource word<element> (element empty: float4, uint4 for byte address buffers); no name.
+reshadefx::parser::sopt_resource reshadefx::parser::sopt_resource_shape(const std::string &word, const std::string &element) const
+{
+	sopt_resource res;
+	const bool rw = word.rfind("RW", 0) == 0;
+	const bool byte_address = word.find("ByteAddress") != std::string::npos;
+	res.buffer = word.find("Buffer") != std::string::npos;
+	res.dimension = (word.find("1D") != std::string::npos || res.buffer) ? 1 :
+		(word.find("3D") != std::string::npos || word == "RWTexture2DArray") ? 3 : 2;
+	res.element = !element.empty() ? element : byte_address ? "uint4" : "float4";
+
+	// The element type: base 'f' / 'i' / 'u' and rows, or a struct (base 0).
+	std::string e = res.element;
+	for (const char *const q : { "unorm ", "snorm " })
+		if (e.rfind(q, 0) == 0)
+			e.erase(0, std::strlen(q));
+	while (!e.empty() && e.back() == ' ')
+		e.pop_back();
+	res.rows = 1;
+	if (!e.empty() && e.back() >= '1' && e.back() <= '4')
+		res.rows = e.back() - '0', e.pop_back();
+	res.base = 0;
+	if (e == "float" || e == "half" || e == "double" || e == "min16float" || e == "min10float")
+		res.base = 'f';
+	else if (e == "int" || e == "min16int" || e == "min12int")
+		res.base = 'i';
+	else if (e == "uint" || e == "min16uint" || e == "dword" || e == "bool")
+		res.base = 'u';
+	res.kind = byte_address ? 'b' : (res.base == 0 || word == "AppendStructuredBuffer" || word == "ConsumeStructuredBuffer") ? 'g' :
+		rw ? 'u' : 't';
+	return res;
+}
+
+// sopt: the stand-in declarations of resource res (see sopt_hlsl_declaration).
+std::string reshadefx::parser::sopt_resource_text(const sopt_resource &res)
+{
+	const std::string &name = res.name;
+	if (res.kind == 'b' || res.kind == 'g')
+		return "static " + res.element + " __sopt_buf_" + name + "; static uint __sopt_cnt_" + name + ";";
+	const std::string d = std::to_string(res.dimension);
+	const std::string scalar = res.base == 'f' ? "float" : res.base == 'i' ? "int" : "uint";
+	const std::string type = res.rows == 1 ? scalar : scalar + '4';
+	const std::string format = res.base == 'f' ? (res.rows == 1 ? "R32F" : "RGBA32F") :
+		res.base == 'i' ? (res.rows == 1 ? "R32I" : "RGBA32I") : (res.rows == 1 ? "R32U" : "RGBA32U");
+	if (res.kind == 'u')
+		return "texture" + d + "D __sopt_rwtex" + std::to_string(res.rows) + '_' + name + " { Format = " + format +
+			"; }; storage" + d + "D<" + type + "> " + name + " { Texture = __sopt_rwtex" + std::to_string(res.rows) + '_' +
+			name + "; };";
+	return "texture" + d + "D " + name + " { Format = " + format + "; }; sampler" + d + "D<" + type +
+		"> __sopt_smp_" + name + " { Texture = " + name + "; };";
+}
+
+// sopt: declares the stand-ins of resource res.
+bool reshadefx::parser::sopt_declare_standins(const sopt_resource &res, const location &loc)
+{
+	return sopt_parse_raw(sopt_resource_text(res), loc, nullptr, res.name);
+}
+
+// sopt: parses generated text (exp null: declarations at file scope) in which resource `raw` named alone is its
+// ReShade FX object (texture / storage), not the resource as a value.
+bool reshadefx::parser::sopt_parse_raw(const std::string &text, const location &loc, expression *exp, const std::string &raw)
+{
+	std::string outer = std::move(_sopt_raw_name);
+	_sopt_raw_name = raw;
+	const bool success = exp != nullptr ? sopt_parse_text(text, loc, exp) : sopt_parse_global(text, loc);
+	_sopt_raw_name = std::move(outer);
+	return success;
+}
+
+// sopt: parses declarations at file scope (from inside a function, struct or namespace too).
+bool reshadefx::parser::sopt_parse_global(const std::string &text, const location &loc)
+{
+	const scope outer = sopt_swap_scope({ "::", 0, 0 });
+	const bool success = sopt_parse_text(text, loc, nullptr);
+	sopt_swap_scope(outer);
+	return success;
+}
+
+// sopt: the handle shape (1 + index in _sopt_shapes) of a resource of res's shape (kind 's': a sampler), its
+// stand-ins declared on first use; 0 on failure.
+uint32_t reshadefx::parser::sopt_handle_shape(sopt_resource res, const location &loc)
+{
+	std::string key = std::string(1, res.kind) + std::to_string(res.base) + '.' + std::to_string(res.dimension) + '.' +
+		std::to_string(res.rows);
+	if (res.base == 0)
+		key += res.element;
+	if (const auto it = _sopt_shape_keys.find(key); it != _sopt_shape_keys.end())
+		return it->second;
+	res.name = "__sopt_handle" + std::to_string(_sopt_shapes.size());
+	res.array_dims = 0;
+	if (res.kind != 's' && !sopt_declare_standins(res, loc))
+		return 0;
+	_sopt_shapes.push_back(res);
+	return _sopt_shape_keys[key] = static_cast<uint32_t>(_sopt_shapes.size());
+}
+
+// sopt: a resource or sampler as a value: the constant handle 0 of its shape (its reads go to the shape's stand-in).
+void reshadefx::parser::sopt_handle_value(uint32_t shape, const location &loc, expression &exp)
+{
+	exp.reset_to_rvalue_constant(loc, 0u);
+	exp.type.struct_definition = shape;
 }
 
 // sopt: HLSL "enum [class] [Name] [: T] { A, B = 4, C };": the values are static constants (int unless T is
@@ -3852,10 +3926,10 @@ bool reshadefx::parser::sopt_hlsl_resource_access(const sopt_resource &res, cons
 			return false;
 		}
 	}
-	if (res.array_dims != 0 && !peek('.') && !peek('['))
+	if (!peek('.') && !peek('[')) // the resource (an element of the array) as a value: a handle
 	{
-		error(loc, 3000, "sopt: an element of resource array '" + res.name + "' used as a value");
-		return false;
+		sopt_handle_value(sopt_handle_shape(res, loc), loc, exp);
+		return exp.type.struct_definition != 0;
 	}
 
 	std::string text;
@@ -3891,7 +3965,7 @@ bool reshadefx::parser::sopt_hlsl_resource_access(const sopt_resource &res, cons
 		{
 			text = read(index[0]);
 		}
-		return sopt_parse_text(text, loc, &exp);
+		return sopt_parse_raw(text, loc, &exp, res.name);
 	}
 
 	consume(); // '.'
@@ -3943,7 +4017,7 @@ bool reshadefx::parser::sopt_hlsl_resource_access(const sopt_resource &res, cons
 			if (g.empty())
 			{
 				g = "__sopt_ld" + std::to_string(_sopt_typed_loads.size()) + '_';
-				if (!sopt_parse_text("static " + templated + ' ' + g + ';', loc, nullptr))
+				if (!sopt_parse_global("static " + templated + ' ' + g + ';', loc))
 					return false;
 			}
 			text = g;
@@ -3998,6 +4072,7 @@ bool reshadefx::parser::sopt_hlsl_interlocked(const std::string &name, const std
 	}
 	// dest = Name[index] of a storage: the storage overload atomicOp(storage, coord, ...)
 	std::string dest = '(' + args[0] + ')';
+	std::string raw;
 	const std::string &a0 = args[0];
 	const size_t open = a0.find('['), first = a0.find_first_not_of(" \t\r\n");
 	if (open != std::string::npos && first != std::string::npos && a0.find_last_not_of(" \t\r\n") == a0.rfind(']'))
@@ -4010,6 +4085,7 @@ bool reshadefx::parser::sopt_hlsl_interlocked(const std::string &name, const std
 			{
 				const std::string coord = r.dimension == 1 ? ".x" : r.dimension == 2 ? ".xy" : ".xyz";
 				const std::string icoord = r.dimension == 1 ? "int" : "int" + std::to_string(r.dimension);
+				raw = r.name;
 				dest = r.name + ", " + icoord + "((" + a0.substr(open + 1, a0.rfind(']') - open - 1) + ')' + coord + ')';
 			}
 	}
@@ -4019,7 +4095,7 @@ bool reshadefx::parser::sopt_hlsl_interlocked(const std::string &name, const std
 	text += ')';
 	if (args.size() > inputs && name != "InterlockedCompareStore")
 		text = '(' + args[inputs] + ") = " + text;
-	return sopt_parse_text(text, loc, &exp);
+	return sopt_parse_raw(text, loc, &exp, raw);
 }
 
 // sopt: HLSL intrinsics with another name in ReShade FX (barriers, Interlocked*).

@@ -1633,6 +1633,10 @@ TEST(fx_hlsl_glsl_extras) {
   const auto wide = regionsOf("sopt_wide.hlsl", false);
   CHECK(regionOn(wide, 14) != nullptr);
   CHECK(regionOn(wide, 12) == nullptr);
+  const auto handles = regionsOf("sopt_handles.hlsl", false);  // resources and samplers as values
+  CHECK(regionOn(handles, 9) != nullptr);   // texture and sampler parameters
+  CHECK(regionOn(handles, 14) != nullptr);  // a local texture from a struct method returning one
+  CHECK(regionOn(handles, 15) == nullptr);  // a read with no plain name (Method().Sample(...)) ends the region
   const auto obs = regionsOf("sopt_obs.hlsl", false);
   CHECK(regionOn(obs, 15) != nullptr);  // OBS Studio: brace initializers, -NEG(-1)
   const fx::Region* inv = regionOn(obs, 17);  // a likely range from the name: an inverse size

@@ -141,6 +141,7 @@ namespace reshadefx
 			char base = 'f';         // element base type: 'f', 'i', 'u' (0 for a struct)
 			bool buffer = false;
 			unsigned int array_dims = 0; // Name[] / Name[N] (bindless): every element reads the one stand-in
+			std::string element;         // the element type's text (float4 unless given)
 		};
 		bool sopt_skip_brackets(unsigned int *count = nullptr);
 		bool sopt_enum_declaration();
@@ -152,6 +153,21 @@ namespace reshadefx
 		static bool sopt_hlsl_intrinsic_name(const std::string &name);
 		bool sopt_hlsl_intrinsic(const std::string &name, const location &loc, expression &exp);
 		std::vector<sopt_resource> _sopt_resources; // HLSL resource objects
+		// Resources and samplers as values (parameters, returns, locals, struct members): uint handles whose type's
+		// struct_definition is 1 + their shape's index here; a method or index on one reads the shape's stand-in.
+		static bool sopt_resource_word(const std::string &word);
+		bool sopt_template_text(std::string &text);
+		sopt_resource sopt_resource_shape(const std::string &word, const std::string &element) const;
+		static std::string sopt_resource_text(const sopt_resource &res);
+		bool sopt_declare_standins(const sopt_resource &res, const location &loc);
+		std::string _sopt_raw_name; // see sopt_parse_raw
+		bool sopt_parse_raw(const std::string &text, const location &loc, expression *exp, const std::string &raw);
+		bool sopt_parse_global(const std::string &text, const location &loc);
+		uint32_t sopt_handle_shape(sopt_resource res, const location &loc);
+		void sopt_handle_value(uint32_t shape, const location &loc, expression &exp);
+		std::vector<sopt_resource> _sopt_shapes;
+		std::unordered_map<std::string, uint32_t> _sopt_shape_keys;
+		std::unordered_map<std::string, unsigned int> _sopt_sampler_names; // skipped sampler declarations: array dims
 
 		// sopt: GLSL mode helpers (see sopt_glsl)
 		bool sopt_glsl_type(const std::string &name, type &type);

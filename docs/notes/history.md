@@ -3330,3 +3330,11 @@ Compared with the family's expected values and with earlier reports of the same 
   package 25 (BX-Shade): verification 4767 -> 4910 s (+3%), stage-2 rejections 7771 -> 2971, accepted 221 -> 248.
   Package 18 (RSRetroArch, 1278 regions, 3 jobs each): regions written 357 -> 361, cost saved 7693 -> 7701,
   verification 19311 -> 19538 s (+1%). The CI runs' +42% verification on package 18 was runner noise.
+  Default order since 2026-12-13 (owner's go): search-found for every measured model (`--order-model search` = old).
+- HLSL resources as values (2026-12-13): textures, buffers and sampler states as parameters, return types, locals and
+  struct members parse as uint handles (parser `_sopt_shapes`: struct_definition = 1 + shape index); a method or index
+  on a handle reads a stand-in resource per shape (kind, base, dimension, rows; struct buffers also by element type).
+  A global resource (or an element of a resource array) named alone is a handle constant. Fetch inputs keep their
+  source text (`tex.Sample(s, uv)`); a read with no plain name (`m.GetTexture().Sample(...)`) ends the region; a
+  handle is never a region input ("resource handle"). `static` on functions is accepted (HLSL ignores it).
+  Corpus: WickedEngine now stops at multi-dimensional arrays (globals.hlsli BayerMatrix8_sincos[8][8]).
