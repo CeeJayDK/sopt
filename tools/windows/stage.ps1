@@ -1,8 +1,9 @@
 # Stages the three Windows downloads, used by CI (artifacts) and release.yml (zips), so both have the same layout.
 # Owner, 2026-10-05: the main folder holds only the launcher and the guide (README.html); the programs go in bin\,
 # the other pages, the stylesheet and the licenses in Docs\.
-#   SweetOpt\       SweetOpt.bat, README.html; bin\ sopt.exe, sopt-fx.exe, sopt-fxc.exe (for sopt-fx --backends);
-#                   Docs\ style.css, LICENSE.txt
+#   SweetOpt\       SweetOpt.bat, README.html; bin\ sopt.exe, sopt-fx.exe, sopt-fxc.exe (for sopt-fx --backends),
+#                   dxc.exe, dxcompiler.dll, dxil.dll (Microsoft's DXC: sopt-fx compiles HLSL variants with it);
+#                   Docs\ style.css, LICENSE.txt, DXC-LICENSE-*.txt
 #   GPU-Blueprint\  GPU-Blueprint.bat, README.html; bin\ OpBench.exe, StageBench.exe, TexBench.exe, ShaderInfo.exe, zip-reports.ps1, drift-check.ps1;
 #                   Docs\ OpBench.html, StageBench.html, TexBench.html, ShaderInfo.html, style.css, LICENSE.txt
 #   Test-Host\      Test-Host.bat, README.html; bin\ sopt-host.exe, sopt-timer.addon64 / .addon32,
@@ -13,7 +14,8 @@ param(
   [string]$Out = "stage",
   [string]$Build = "build/Release",
   [string]$Build32 = "build32/Release",
-  [string]$ReShadeBin = "reshade-bin"
+  [string]$ReShadeBin = "reshade-bin",
+  [string]$DxcZip = "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/dxc_2026_11_26.zip"
 )
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "../..")
@@ -29,9 +31,17 @@ function Stage($name, $launcher, $readme, $bins, $docs) {
   Copy-Item (Join-Path $root "LICENSE") (Join-Path $dir "Docs/LICENSE.txt")
 }
 
+# DXC (owner, 2026-12-13: shipped with SweetOpt so it can check the HLSL it writes), with its licenses.
+$dxc = Join-Path $Out "dxc"
+if (-not (Test-Path (Join-Path $dxc "bin/x64/dxc.exe"))) {
+  New-Item -ItemType Directory -Force -Path $dxc | Out-Null
+  Invoke-WebRequest $DxcZip -OutFile (Join-Path $Out "dxc.zip")
+  Expand-Archive (Join-Path $Out "dxc.zip") -DestinationPath $dxc -Force
+}
 Stage "SweetOpt" (Join-Path $win "SweetOpt.bat") (Join-Path $root "docs/sweetopt/README.html") `
-  @("$Build/sopt.exe", "$Build/sopt-fx.exe", "$Build/sopt-fxc.exe") `
+  @("$Build/sopt.exe", "$Build/sopt-fx.exe", "$Build/sopt-fxc.exe", "$dxc/bin/x64/dxc.exe", "$dxc/bin/x64/dxcompiler.dll", "$dxc/bin/x64/dxil.dll") `
   @((Join-Path $win "docs/style.css"))
+foreach ($l in Get-ChildItem $dxc -Filter "LICEN*.txt") { Copy-Item $l.FullName (Join-Path $Out "SweetOpt/Docs/DXC-$($l.Name)") }
 
 Stage "GPU-Blueprint" (Join-Path $win "GPU-Blueprint.bat") (Join-Path $win "docs/README.html") `
   @("$Build/OpBench.exe", "$Build/StageBench.exe", "$Build/TexBench.exe", "$Build/ShaderInfo.exe", (Join-Path $win "zip-reports.ps1"), (Join-Path $win "drift-check.ps1")) `

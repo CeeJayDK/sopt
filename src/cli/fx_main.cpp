@@ -96,6 +96,8 @@ void usage() {
       "                    $SOPT_SPIRV_DIS) and DXBC via Microsoft's fxc ($SOPT_FXC =\n"
       "                    sopt-fxc.exe, default: next to sopt-fx; run with $SOPT_WINE,\n"
       "                    default wine, off Windows)\n"
+      "  plain HLSL output is compiled with Microsoft's DXC as well ($SOPT_DXC, default: dxc.exe\n"
+      "                    next to sopt-fx): a variant DXC rejects is dropped like one that does not parse\n"
       "  --export-spirv DIR  write original and variants as the SPIR-V ReShade hands the driver\n"
       "                    (fxstat, $SOPT_FXSTAT) to DIR, for ShaderInfo --batch DIR on a PC\n"
       "  --driver-stats F  the driver statistics ShaderInfo --batch wrote (F, with the export's\n"
@@ -354,6 +356,52 @@ struct WrittenFiles {
   size_t checks = 0, checkFailures = 0;
 };
 
+// DXC on a plain HLSL file: every entry point with SM 6.6 for its stage. Group 0 (the original) picks the flags per
+// entry point, without and then with 16-bit types; an entry point DXC rejects even then is not checked (`flagsFor`,
+// keyed by file, setting and entry point). Returns DXC's errors, empty when every checked entry point compiles.
+// shortcut: one DXC run per entry point and group in turn; run them in parallel if big folders get slow.
+std::string dxcErrors(const std::string& dxc, const fx::Effect& ef, const fs::path& file, const fx::LoadOptions& lo,
+                      size_t group, const std::string& setting, std::map<std::string, int>& flagsFor) {
+  static const char* const kFlags[] = {"", " -enable-16bit-types"};
+  std::string args;
+  for (const auto& [name, value] : lo.macros) args += " -D " + quote(name + "=" + value);
+  for (const auto& dir : lo.includePaths) args += " -I " + quote(dir.generic_string());  // C:\ before a quote escapes it
+#ifdef _WIN32
+  const char* nul = "NUL";
+#else
+  const char* nul = "/dev/null";
+#endif
+  std::string errors;
+  for (const auto& fn : ef.cg->functions) {
+    const fx::Function* f = fn.get();
+    if (f->type == reshadefx::shader_type::unknown) continue;  // plain HLSL: the entry points the frontend found
+    const char* profile = f->type == reshadefx::shader_type::vertex  ? "vs_6_6"
+                          : f->type == reshadefx::shader_type::pixel ? "ps_6_6"
+                                                                     : "cs_6_6";
+    const std::string key = file.string() + "\n" + setting + "\n" + f->name;
+    auto run = [&](int flags, int& status) {
+      return runCommand(quote(dxc) + " -nologo -HV 2021 -T " + profile + " -E " + f->name + kFlags[flags] + args +
+                            " -Fo " + nul + " " + quote(file.string()) + " 2>&1",
+                        status);
+    };
+    int status = 0;
+    if (group == 0) {
+      int& flags = flagsFor[key];
+      for (flags = 0; flags < 2; ++flags) {
+        run(flags, status);
+        if (status == 0) break;
+      }
+      if (flags == 2) flags = -1;
+      continue;
+    }
+    const auto it = flagsFor.find(key);
+    if (it == flagsFor.end() || it->second < 0) continue;
+    const std::string out = run(it->second, status);
+    if (status != 0) errors += "DXC (" + std::string(profile) + ", " + f->name + "):\n" + firstLines(out, 12) + (out.empty() || out.back() == '\n' ? "" : "\n");
+  }
+  return errors;
+}
+
 // Writes the variant files. Every variant must still parse: SOPT_GROUP = k selects variant k where it exists. A change
 // whose variant does not parse is dropped and the files written again (owner, 2026-10-27); the first round's failures
 // still count.
@@ -362,7 +410,8 @@ WrittenFiles writeAndCheck(std::vector<fx::RegionResult>& results, std::vector<f
                            const fx::WriteOptions& wo, const fs::path& outDir, const std::vector<fs::path>& roots,
                            const std::vector<std::pair<fs::path, std::vector<std::string>>>& effectFiles,
                            const std::map<fs::path, std::vector<std::pair<std::string, std::string>>>& settingConfigs,
-                           size_t numVariants, const LoadFor& loadFor, std::string& errors) {
+                           size_t numVariants, const LoadFor& loadFor, const std::string& dxc, std::string& errors) {
+  std::map<std::string, int> dxcFlags;  // see dxcErrors
   auto& wResults = easy ? easyResults : results;
   auto& wRewrites = easy ? easyRewrites : rewrites;
   size_t checks = 0, checkFailures = 0;
@@ -437,7 +486,13 @@ WrittenFiles writeAndCheck(std::vector<fx::RegionResult>& results, std::vector<f
         lo.macros.emplace_back("SOPT_GROUP", std::to_string(k));
         std::string err;
         checks += round == 0;
-        if (!fx::loadEffect(e, lo, err)) {
+        const auto ef = fx::loadEffect(e, lo, err);
+        bool ok = ef != nullptr;
+        if (ok && !dxc.empty() && ef->hlsl && !ef->glsl) {
+          const std::string d = dxcErrors(dxc, *ef, e, lo, k, setName + "=" + setValue, dxcFlags);
+          if (!d.empty()) ok = false, err = d;
+        }
+        if (!ok) {
           checkFailures += round == 0;
           errors += effectsOut[i].written.string() + " (SOPT_GROUP=" + std::to_string(k) +
                     (setName.empty() ? "" : ", " + setName + "=" + setValue) + ") does not parse:\n" + err;
@@ -539,6 +594,14 @@ int main(int argc, char** argv) {
 #ifndef _WIN32
   backCfg.wine = "wine";
 #endif
+  // DXC for the plain HLSL check (dxcErrors); the SweetOpt download ships it in bin\ (owner, 2026-12-13).
+  std::string dxc;
+  if (const char* v = std::getenv("SOPT_DXC")) dxc = v;
+  else if (const std::string dir = executableDir(); !dir.empty()) {
+    std::error_code ec;
+    if (std::filesystem::exists(std::filesystem::path(dir) / "dxc.exe", ec))
+      dxc = (std::filesystem::path(dir) / "dxc.exe").string();
+  }
   if (const char* v = std::getenv("SOPT_WINE")) backCfg.wine = v;
   SearchArgs args;
   for (int i = 1; i < argc; ++i) {
@@ -1700,7 +1763,7 @@ int main(int argc, char** argv) {
   wo.roots = roots;
   console::section(con, "Writing");
   const WrittenFiles written = writeAndCheck(results, rewrites, easy, easyResults, easyRewrites, wo, outDir, roots,
-                                            effectFiles, settingConfigs, numVariants, loadFor, errors);
+                                            effectFiles, settingConfigs, numVariants, loadFor, dxc, errors);
   const std::vector<fs::path>& files = written.files;
   const size_t checks = written.checks, checkFailures = written.checkFailures;
   info.rewrites = &rewrites;
