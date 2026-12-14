@@ -15,6 +15,7 @@
 #include <string>
 #include <thread>
 #include <tuple>
+#include <utility>
 
 #include "cli/console.hpp"
 #include "cli/crash.hpp"
@@ -373,15 +374,20 @@ std::string dxcErrors(const std::string& dxc, const fx::Effect& ef, const fs::pa
   const char* nul = "/dev/null";
 #endif
   std::string errors;
+  bool library = false;  // the ray tracing entry points: one library, compiled once
   for (const auto& fn : ef.cg->functions) {
     const fx::Function* f = fn.get();
-    if (f->type == reshadefx::shader_type::unknown) continue;  // plain HLSL: the entry points the frontend found
-    const char* profile = f->type == reshadefx::shader_type::vertex  ? "vs_6_6"
-                          : f->type == reshadefx::shader_type::pixel ? "ps_6_6"
-                                                                     : "cs_6_6";
-    const std::string key = file.string() + "\n" + setting + "\n" + f->name;
+    using S = reshadefx::shader_type;
+    if (f->type == S::unknown) continue;  // plain HLSL: the entry points the frontend found
+    if (f->type == S::library && std::exchange(library, true)) continue;
+    const char* profile = f->type == S::vertex ? "vs_6_6" : f->type == S::pixel ? "ps_6_6"
+                        : f->type == S::geometry ? "gs_6_6" : f->type == S::hull ? "hs_6_6"
+                        : f->type == S::domain ? "ds_6_6" : f->type == S::mesh ? "ms_6_6"
+                        : f->type == S::amplification ? "as_6_6" : f->type == S::library ? "lib_6_6" : "cs_6_6";
+    const std::string entry = f->type == S::library ? std::string() : " -E " + f->name;
+    const std::string key = file.string() + "\n" + setting + "\n" + (f->type == S::library ? "lib" : f->name);
     auto run = [&](int flags, int& status) {
-      return runCommand(quote(dxc) + " -nologo -HV 2021 -T " + profile + " -E " + f->name + kFlags[flags] + args +
+      return runCommand(quote(dxc) + " -nologo -HV 2021 -T " + profile + entry + kFlags[flags] + args +
                             " -Fo " + nul + " " + quote(file.string()) + " 2>&1",
                         status);
     };

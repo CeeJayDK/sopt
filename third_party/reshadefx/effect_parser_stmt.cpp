@@ -169,6 +169,7 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 
 		location attribute_location;
 		shader_type stype = shader_type::unknown;
+		shader_type sopt_stage = shader_type::unknown; // from [maxvertexcount], [patchconstantfunc], [domain], [outputtopology]
 		int num_threads[3] = { 0, 0, 0 };
 
 		// Read any function attributes first
@@ -192,6 +193,14 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 					stype = shader_type::pixel;
 				else if (_token.literal_as_string == "compute")
 					stype = shader_type::compute;
+				// sopt: the other stages, and the ray tracing ones (a DXC library)
+				else if (sopt_hlsl)
+				{
+					const std::string &s = _token.literal_as_string;
+					stype = s == "geometry" ? shader_type::geometry : s == "hull" ? shader_type::hull :
+						s == "domain" ? shader_type::domain : s == "mesh" ? shader_type::mesh :
+						s == "amplification" ? shader_type::amplification : shader_type::library;
+				}
 
 				if (!expect(')'))
 					return false;
@@ -228,6 +237,18 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 			}
 			else
 			{
+				// sopt: the attributes that name a stage (an explicit [shader("...")] wins)
+				if (sopt_hlsl && stype == shader_type::unknown)
+				{
+					if (attribute == "maxvertexcount")
+						sopt_stage = shader_type::geometry;
+					else if (attribute == "patchconstantfunc")
+						sopt_stage = shader_type::hull;
+					else if (attribute == "domain" && sopt_stage != shader_type::hull)
+						sopt_stage = shader_type::domain;
+					else if (attribute == "outputtopology" && sopt_stage == shader_type::unknown)
+						sopt_stage = shader_type::mesh;
+				}
 				warning(_token.location, 0, "unknown attribute '" + attribute + "'");
 				// sopt: skip its arguments ([RootSignature("...")], [WaveSize(32)], [outputtopology("triangle")])
 				if (accept('('))
@@ -242,6 +263,8 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 				return false;
 		}
 
+		if (stype == shader_type::unknown)
+			stype = sopt_stage;
 		const size_t sopt_start = _token_next.offset;
 		const location sopt_loc = _token_next.location;
 		if (type type = {}; parse_type(type)) // Type found, this can be either a variable or a function declaration
@@ -4285,7 +4308,17 @@ static const std::pair<const char *, char> sopt_wave_ops[] = {
 	{ "WaveMultiPrefixBitOr", 'T' }, { "WaveMultiPrefixBitXor", 'T' }, { "WaveActiveAllEqual", 'B' },
 	{ "WaveIsFirstLane", 'b' }, { "WaveActiveAnyTrue", 'b' }, { "WaveActiveAllTrue", 'b' }, { "QuadAny", 'b' },
 	{ "QuadAll", 'b' }, { "WaveGetLaneIndex", 'u' }, { "WaveGetLaneCount", 'u' }, { "WaveActiveCountBits", 'u' },
-	{ "WavePrefixCountBits", 'u' }, { "WaveMultiPrefixCountBits", 'u' }, { "WaveActiveBallot", '4' }, { "WaveMatch", '4' } };
+	{ "WavePrefixCountBits", 'u' }, { "WaveMultiPrefixCountBits", 'u' }, { "WaveActiveBallot", '4' }, { "WaveMatch", '4' },
+	// Ray tracing system values ('v' uint3, 'f' float, '3' float3) and ReportHit (bool): inputs the same way
+	{ "DispatchRaysIndex", 'v' }, { "DispatchRaysDimensions", 'v' }, { "WorldRayOrigin", '3' }, { "WorldRayDirection", '3' },
+	{ "ObjectRayOrigin", '3' }, { "ObjectRayDirection", '3' }, { "RayTMin", 'f' }, { "RayTCurrent", 'f' },
+	{ "InstanceIndex", 'u' }, { "InstanceID", 'u' }, { "PrimitiveIndex", 'u' }, { "GeometryIndex", 'u' }, { "HitKind", 'u' },
+	{ "RayFlags", 'u' }, { "InstanceContributionToHitGroupIndex", 'u' }, { "ReportHit", 'b' } };
+
+// sopt: calls of other stages that do not compute anything sopt reads: nothing (mesh outputs, ending a hit search).
+// TraceRay / CallShader change their last argument (the payload): it becomes a value sopt does not follow.
+static const char *const sopt_stage_calls[] = { "DispatchMesh", "SetMeshOutputCounts", "AcceptHitAndEndSearch",
+	"IgnoreHit", "TraceRay", "CallShader" };
 
 const char *sopt_wave_op_name(const std::string &name)
 {
@@ -4302,6 +4335,9 @@ bool reshadefx::parser::sopt_hlsl_intrinsic_name(const std::string &name)
 			return true;
 	for (const char *const e : sopt_hlsl_extras)
 		if (name == e)
+			return true;
+	for (const char *const c : sopt_stage_calls)
+		if (name == c)
 			return true;
 	return name.rfind("Interlocked", 0) == 0 || sopt_wave_op_name(name) != nullptr;
 }
@@ -4321,10 +4357,89 @@ bool reshadefx::parser::sopt_hlsl_intrinsic(const std::string &name, const locat
 		return sopt_parse_text("(abs(" + args[0] + ") <= 3.402823466e+38)", loc, &exp);
 	if (name == "select" && args.size() == 3)
 		return sopt_parse_text("((" + args[0] + ") ? (" + args[1] + ") : (" + args[2] + "))", loc, &exp);
+	// The stand-in read of an unknown value of scalar / vector type t (declared on first use)
+	const auto standin = [&](const type &t, std::string &text) {
+		if (!_sopt_wave_declared)
+		{
+			_sopt_wave_declared = true;
+			std::string decl;
+			for (const std::string f : { "f float R32F", "i int R32I", "u uint R32U" })
+			{
+				const std::string n = "__sopt_wave_" + f.substr(0, 1), scalar = f.substr(2, f.find(' ', 2) - 2);
+				const std::string f1 = f.substr(f.rfind(' ') + 1), f4 = "RGBA" + f1.substr(1);
+				decl += "texture2D " + n + "t1 { Format = " + f1 + "; }; sampler2D<" + scalar + "> " + n + "1 { Texture = " + n + "t1; }; " +
+					"texture2D " + n + "t4 { Format = " + f4 + "; }; sampler2D<" + scalar + "4> " + n + "4 { Texture = " + n + "t4; }; ";
+			}
+			if (!sopt_parse_global(decl, loc))
+				return false;
+		}
+		const char *const swz[] = { "", "", ".xy", ".xyz", "" };
+		const char sampler = t.is_floating_point() ? 'f' : t.base == type::t_int || t.base == type::t_min16int ? 'i' : 'u';
+		text = std::string("tex2Dfetch(__sopt_wave_") + sampler + (t.rows == 1 ? '1' : '4') + ", int2(0, 0))" + swz[t.rows];
+		if (t.is_boolean())
+			text = '(' + text + " != 0)";
+		if (t.base == type::t_min16float || t.base == type::t_min16int || t.base == type::t_min16uint)
+			text = t.description() + '(' + text + ')';
+		return true;
+	};
+	for (const char *const c : sopt_stage_calls)
+		if (name == c)
+		{
+			if ((name != "TraceRay" && name != "CallShader") || args.empty())
+				return sopt_parse_text("0", loc, &exp);
+			// The payload: every scalar, vector and matrix row of it written with an unknown value in a loop, so
+			// sopt reads it as an input of unknown range afterwards.
+			expression payload;
+			if (!sopt_parse_text(args.back(), loc, &payload))
+				return false;
+			std::string body;
+			const std::function<bool(const type &, const std::string &)> fill = [&](const type &t, const std::string &at) {
+				if (t.is_array())
+				{
+					type e = t;
+					e.array_length = 0;
+					for (unsigned int k = 0; k < t.array_length; ++k)
+						if (!fill(e, at + '[' + std::to_string(k) + ']'))
+							return false;
+					return t.array_length > 0 && t.array_length <= 64;
+				}
+				if (t.is_struct())
+				{
+					for (const member_type &m : _codegen->get_struct(t.struct_definition).member_list)
+						if (!fill(m.type, at + '.' + m.name))
+							return false;
+					return true;
+				}
+				if (t.is_matrix())
+				{
+					for (unsigned int r = 0; r < t.rows; ++r)
+						if (!fill({ t.base, t.cols, 1 }, at + '[' + std::to_string(r) + ']'))
+							return false;
+					return true;
+				}
+				std::string value;
+				if (!t.is_numeric() || !standin(t, value))
+					return false;
+				body += at + " = " + value + "; ";
+				return true;
+			};
+			if (!fill(payload.type, '(' + args.back() + ')'))
+			{
+				error(loc, 3000, "sopt: a payload sopt cannot follow");
+				return false;
+			}
+			if (!sopt_parse_text("{ [loop] for (int __sopt_i = 0; __sopt_i < 2; ++__sopt_i) { " + body + "} }", loc, nullptr, true))
+				return false;
+			return sopt_parse_text("0", loc, &exp);
+		}
 	for (const auto &w : sopt_wave_ops)
 		if (name == w.first)
 		{
 			type t = { type::t_uint, 1, 1 };
+			if (w.second == 'v')
+				t.rows = 3;
+			else if (w.second == 'f' || w.second == '3')
+				t = { type::t_float, w.second == 'f' ? 1u : 3u, 1 };
 			if (w.second == 'T' || w.second == 'B')
 			{
 				expression arg; // parsed for its type only (the value is not used)
@@ -4343,28 +4458,8 @@ bool reshadefx::parser::sopt_hlsl_intrinsic(const std::string &name, const locat
 				error(loc, 3000, "sopt: '" + name + "' of a matrix, array or struct");
 				return false;
 			}
-			if (!_sopt_wave_declared)
-			{
-				_sopt_wave_declared = true;
-				std::string decl;
-				for (const std::string f : { "f float R32F", "i int R32I", "u uint R32U" })
-				{
-					const std::string n = "__sopt_wave_" + f.substr(0, 1), scalar = f.substr(2, f.find(' ', 2) - 2);
-					const std::string f1 = f.substr(f.rfind(' ') + 1), f4 = "RGBA" + f1.substr(1);
-					decl += "texture2D " + n + "t1 { Format = " + f1 + "; }; sampler2D<" + scalar + "> " + n + "1 { Texture = " + n + "t1; }; " +
-						"texture2D " + n + "t4 { Format = " + f4 + "; }; sampler2D<" + scalar + "4> " + n + "4 { Texture = " + n + "t4; }; ";
-				}
-				if (!sopt_parse_global(decl, loc))
-					return false;
-			}
-			const char *const swz[] = { "", "", ".xy", ".xyz", "" };
-			const char sampler = t.is_floating_point() ? 'f' : t.base == type::t_int ? 'i' : 'u';
-			std::string text = std::string("tex2Dfetch(__sopt_wave_") + sampler + (t.rows == 1 ? '1' : '4') + ", int2(0, 0))" + swz[t.rows];
-			if (t.is_boolean())
-				text = '(' + text + " != 0)";
-			if (t.base == type::t_min16float || t.base == type::t_min16int || t.base == type::t_min16uint)
-				text = t.description() + '(' + text + ')';
-			return sopt_parse_text(text, loc, &exp);
+			std::string text;
+			return standin(t, text) && sopt_parse_text(text, loc, &exp);
 		}
 	return sopt_hlsl_interlocked(name, args, loc, exp);
 }

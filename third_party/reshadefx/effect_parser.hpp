@@ -201,6 +201,8 @@ namespace reshadefx
 		bool sopt_this_member(const std::string &identifier, const scoped_symbol &symbol, const location &loc, expression &exp, bool &handled);
 		bool sopt_method_call(const std::string &name, const location &loc, expression &exp, char close = ')');
 		bool sopt_sizeof(const type &t, uint32_t &size);
+		token sopt_peek_second() const;
+		void sopt_skip_stage_modifiers();
 		bool sopt_truncate_matrix(expression &exp, const type &to, const location &loc);
 		bool sopt_emit_call(const reshadefx::location &location, const std::string &identifier, scoped_symbol symbol, std::vector<expression> &arguments, expression &exp, bool precise);
 		bool sopt_glsl_declaration(bool &handled, bool &parse_success);

@@ -584,11 +584,42 @@ bool reshadefx::parser::accept_type_class(type &type)
 		}
 	}
 
+	if (sopt_hlsl && peek(tokenid::identifier))
+	{
+		const std::string w = _token_next.literal_as_string;
+		// Hull / domain shader patches: InputPatch<T, N> / OutputPatch<T, N> read as T[N]
+		if (w == "InputPatch" || w == "OutputPatch")
+		{
+			consume();
+			const unsigned int qualifiers = type.qualifiers;
+			expression n;
+			if (!expect('<') || !parse_type(type) || !expect(',') || !parse_expression_multary(n, 8) || !expect('>'))
+				return false;
+			if (!n.is_constant || type.is_array())
+			{
+				error(n.location, 3000, "sopt: a patch size that is not a literal");
+				return false;
+			}
+			n.add_cast_operation({ type::t_uint, 1, 1 });
+			type.array_length = n.constant.as_uint[0];
+			type.qualifiers |= qualifiers;
+			return true;
+		}
+		// The ray tracing structs, declared where first used
+		static const std::pair<const char *, const char *> builtin[] = {
+			{ "RayDesc", "struct RayDesc { float3 Origin; float TMin; float3 Direction; float TMax; };" },
+			{ "BuiltInTriangleIntersectionAttributes", "struct BuiltInTriangleIntersectionAttributes { float2 barycentrics; };" } };
+		for (const auto &[name, text] : builtin)
+			if (w == name && find_symbol(w).id == 0 && !sopt_parse_global(text, _token_next.location))
+				return false;
+	}
 	if (sopt_hlsl && (peek(tokenid::identifier) || peek(tokenid::reserved)))
 	{
 		// Resources and samplers as values (parameters, returns, locals, struct members): uint handles (_sopt_shapes)
+		// (geometry shader output streams too: kind 'o', Append and RestartStrip)
 		const std::string w = _token_next.literal_as_string;
-		const bool sampler = w == "SamplerState" || w == "SamplerComparisonState" || w == "RaytracingAccelerationStructure";
+		const bool stream = w == "TriangleStream" || w == "LineStream" || w == "PointStream";
+		const bool sampler = stream || w == "SamplerState" || w == "SamplerComparisonState" || w == "RaytracingAccelerationStructure";
 		if (sampler || sopt_resource_word(w))
 		{
 			const location loc = _token_next.location;
@@ -596,9 +627,11 @@ bool reshadefx::parser::accept_type_class(type &type)
 			std::string element;
 			if (!sampler && accept('<') && !sopt_template_text(element))
 				return false;
+			if (stream && (!expect('<') || !sopt_template_text(element)))
+				return false;
 			sopt_resource res = sopt_resource_shape(w, element);
 			if (sampler)
-				res.kind = 's';
+				res.kind = stream ? 'o' : 's';
 			const uint32_t shape = sopt_handle_shape(res, loc);
 			if (shape == 0)
 				return false;
@@ -1009,9 +1042,37 @@ sopt_not_typedef:
 
 	return true;
 }
+// sopt: the token after the next one.
+reshadefx::token reshadefx::parser::sopt_peek_second() const
+{
+	lexer copy = *_lexer;
+	return copy.lex();
+}
+
+// sopt: HLSL stage parameter modifiers, skipped where a type follows: geometry shader input primitives (triangle
+// VSOut v[3]), mesh shader outputs and payloads (out vertices V v[64], in payload P p).
+void reshadefx::parser::sopt_skip_stage_modifiers()
+{
+	static const char *const words[] = { "point", "line", "triangle", "lineadj", "triangleadj", "vertices", "indices",
+		"primitives", "payload" };
+	while (sopt_hlsl && (peek(tokenid::identifier) || peek(tokenid::reserved)))
+	{
+		bool word = false;
+		for (const char *const w : words)
+			word = word || _token_next.literal_as_string == w;
+		if (!word)
+			return;
+		const token second = sopt_peek_second();
+		if (second.id != tokenid::identifier && (second.id < tokenid::void_ || second.id > tokenid::matrix))
+			return;
+		consume();
+	}
+}
+
 bool reshadefx::parser::accept_type_qualifiers(type &type)
 {
 	unsigned int qualifiers = 0;
+	sopt_skip_stage_modifiers();
 
 	// sopt: HLSL matrix layout (row_major float4x4 m;): only how the matrix is stored, rows read the same; globallycoherent
 	// (a UAV's cache coherence); inline on a
@@ -1040,6 +1101,7 @@ bool reshadefx::parser::accept_type_qualifiers(type &type)
 		qualifiers |= type::q_out;
 	if (accept(tokenid::inout))
 		qualifiers |= type::q_inout;
+	sopt_skip_stage_modifiers();
 
 	// Modifiers
 	if (accept(tokenid::const_))
@@ -1838,7 +1900,30 @@ sopt_postfix:
 			exp.type.struct_definition <= _sopt_shapes.size() && (peek('.') || peek('[')))
 		{
 			const sopt_resource res = _sopt_shapes[exp.type.struct_definition - 1];
-			if (res.kind == 's')
+			// stream.Append(v): v is the shader's output, kept in a static global (the last one appended);
+			// RestartStrip(): nothing
+			if (res.kind == 'o' && peek('.'))
+			{
+				consume();
+				if (!expect(tokenid::identifier))
+					return false;
+				const std::string method = _token.literal_as_string;
+				std::vector<std::string> args;
+				if (!peek('(') || !sopt_argument_texts(')', args))
+					return false;
+				std::string text = "0";
+				if (method == "Append" && args.size() == 1)
+				{
+					const std::string out = "__sopt_emit_" + std::to_string(exp.type.struct_definition);
+					if (find_symbol(out).id == 0 && !sopt_parse_global("static " + res.element + ' ' + out + ';', location))
+						return false;
+					text = out + " = (" + args[0] + ')';
+				}
+				if (!sopt_parse_text(text, location, &exp))
+					return false;
+				continue;
+			}
+			if (res.kind == 's' || res.kind == 'o')
 			{
 				error(location, 3000, "sopt: a method of a sampler state");
 				return false;

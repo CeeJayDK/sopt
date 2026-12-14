@@ -3614,8 +3614,10 @@ Range Extractor::varRangeRaw(uint32_t var, uint32_t seq, uint32_t block) {
         if (pf == paramOf_.end()) return Range::unknown();
         const Function* f = pf->second;
         const std::string sem = upper(v.semantic);
-        if (sem == "SV_POSITION" || sem == "VPOS")
+        // (pixels in pixel shaders; clip space in geometry, hull and domain shaders: no range)
+        if ((sem == "SV_POSITION" || sem == "VPOS") && f->type <= reshadefx::shader_type::compute)
           return Range::of(0, opt_.maxWidth, "SV_Position (pixels, up to --max-width)");
+        if (sem == "SV_DOMAINLOCATION") return Range::of(0, 1, "SV_DomainLocation");
         if (f->type == reshadefx::shader_type::compute && computeSemantic(sem))
           return computeInputRange(*f, sem, opt_.maxWidth);
         // Pixel shader input: what the vertex shaders of its passes write, else the
@@ -5152,6 +5154,7 @@ void Extractor::suggest(const Leaf& l, Fact& f) const {
     f.suggestWhy = why;
   };
   if (l.call) return;  // a helper's result: no guess
+  if (l.fetch && sopt_wave_op_name(l.prefix.substr(0, l.prefix.find('(')))) return;  // a wave op or system value
   if (l.fetch) return set(0, 1, "texture read (float format)");
   std::string semantic = l.semantic;
   if (const auto it = cg_.variables.find(l.var); semantic.empty() && it != cg_.variables.end())
@@ -5392,7 +5395,7 @@ std::vector<Region> Extractor::run(SkipCount& skipped) {
   std::vector<const Function*> work;
   for (const auto& f : cg_.functions)
     if ((f->type == reshadefx::shader_type::pixel || f->type == reshadefx::shader_type::compute ||
-         ((fx_.hlsl || fx_.glsl) && f->type == reshadefx::shader_type::vertex)) &&
+         ((fx_.hlsl || fx_.glsl) && f->type != reshadefx::shader_type::unknown)) &&
         reach.insert(f->uniqueName).second)
       work.push_back(f.get());
   while (!work.empty()) {

@@ -11,7 +11,7 @@ shaders that use them. Your original files are never changed.
 SweetOpt reads:
 
 - **ReShade effects** (`.fx`), with a simple menu for players (below).
-- **HLSL** (`.hlsl`): pixel, vertex and compute shaders.
+- **HLSL** (`.hlsl`): pixel, vertex and compute shaders, and the math in geometry, tessellation, mesh and ray tracing shaders.
 - **GLSL** (`.frag`, `.vert`, `.comp`, `.glsl`), including the Vulkan style.
 
 See [Your own shaders](#your-own-shaders-hlsl-and-glsl) for HLSL and GLSL.

@@ -3389,3 +3389,18 @@ Compared with the family's expected values and with earlier reports of the same 
   overloads and template instances). Wave / quad intrinsics (WaveActiveSum, QuadReadAcrossX, ...) read as texture
   fetches of stand-ins (__sopt_wave_*): the call, arguments included, is a region input with no range (not the
   [0, 1] guess of unknown textures; left out of sopt-facts.txt).
+- Other shader stages (owner, 2026-12-14: "support other stages too even if it has to skip some parts"): plain HLSL
+  entry points of geometry ([maxvertexcount]), hull ([patchconstantfunc]), domain ([domain] without it), mesh
+  ([outputtopology]), amplification and ray tracing ([shader("raygeneration")] etc. = shader_type::library) are
+  entries like ps / vs / cs; DXC checks them with gs / hs / ds / ms / as_6_6 and one lib_6_6 run per file. Syntax:
+  InputPatch / OutputPatch<T, N> read as T[N]; TriangleStream / LineStream / PointStream are handles (kind 'o'):
+  Append(v) stores v to a static global __sopt_emit_<shape> (the output), RestartStrip nothing; the modifiers
+  triangle / point / line / lineadj / triangleadj / vertices / indices / primitives / payload are skipped where a
+  type follows; RayDesc and BuiltInTriangleIntersectionAttributes are declared on first use. Ray tracing system
+  values (DispatchRaysIndex, WorldRayDirection, RayTCurrent, InstanceIndex, ...) and ReportHit are wave-style
+  stand-in inputs with no range and no [0, 1] guess. DispatchMesh, SetMeshOutputCounts, IgnoreHit and
+  AcceptHitAndEndSearch are no-ops; TraceRay / CallShader write every scalar / vector / matrix row of the payload with
+  an unknown stand-in in a [loop], so the payload is an input of unknown range afterwards (in a helper function the
+  loop makes regions reading it skip). SV_Position has the pixel range only in ps / vs / cs; SV_DomainLocation [0, 1].
+  No cost models per stage: the default model is used. Not yet: RayQuery, matrix system values (ObjectToWorld3x4),
+  uint system values as float inputs ("non-float texture fetch"), barycentrics' [0, 1].

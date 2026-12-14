@@ -261,7 +261,14 @@ namespace reshadefx
 		unknown,
 		vertex,
 		pixel,
-		compute
+		compute,
+		// sopt (plain HLSL): the other stages; library = the ray tracing ones (compiled as a DXC library)
+		geometry,
+		hull,
+		domain,
+		mesh,
+		amplification,
+		library
 	};
 
 	/// <summary>
