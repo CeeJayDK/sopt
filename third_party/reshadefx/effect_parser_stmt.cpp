@@ -2419,7 +2419,10 @@ bool reshadefx::parser::parse_variable(type type, std::string name, bool global)
 			const size_t sopt_begin = _token_next.offset;
 			const location sopt_location = _token_next.location;
 
-			if (!parse_expression_assignment(initializer))
+			_sopt_list_target = type; // see the brace list in parse_expression_unary
+			const bool parsed = parse_expression_assignment(initializer);
+			_sopt_list_target = {};
+			if (!parsed)
 				return false;
 
 			if (type.has(type::q_groupshared))

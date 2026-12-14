@@ -161,6 +161,7 @@ namespace reshadefx
 		static std::string sopt_resource_text(const sopt_resource &res);
 		bool sopt_declare_standins(const sopt_resource &res, const location &loc);
 		std::string _sopt_raw_name; // see sopt_parse_raw
+		type _sopt_list_target = {}; // the variable a brace list initializes (parse_variable)
 		bool _sopt_wave_declared = false; // the wave intrinsics' stand-ins (sopt_hlsl_intrinsic)
 		bool sopt_parse_raw(const std::string &text, const location &loc, expression *exp, const std::string &raw);
 		bool sopt_parse_global(const std::string &text, const location &loc);

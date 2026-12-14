@@ -1343,6 +1343,9 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 	}
 	else if (accept('{'))
 	{
+		// sopt: the declared type when this is the outermost list of a variable's initializer
+		const type list_target = _sopt_list_target;
+		_sopt_list_target = {};
 		bool is_constant = true;
 		std::vector<expression> elements;
 		type composite_type = { type::t_void, 1, 1 };
@@ -1405,7 +1408,10 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 
 		// sopt: HLSL (and ReShade FX 6.9): a list mixing scalars, vectors and matrices is read component by component
 		// ({ x, float2(1, 2) } is { x, 1, 2 }; sopt_fill builds the variable's type from it)
-		if (!sopt_glsl && elements.size() > 1)
+		// One entry per element of the declared array keeps its meaning (float3 cp[10] = { 0.0, 1.0, c0, ... c7 }:
+		// a scalar for a whole vector, ZenteonFX / Barbatos, 2026-12-14)
+		const bool per_element = list_target.is_bounded_array() && list_target.array_length == elements.size();
+		if (!sopt_glsl && elements.size() > 1 && !per_element)
 		{
 			bool mixed = false, numeric = true;
 			for (const expression &e : elements)
