@@ -280,8 +280,59 @@ bool reshadefx::parser::sopt_this_member(const std::string &identifier, const sc
 	return true;
 }
 
+// sopt: a type's size in bytes for sizeof: 4 per component (64-bit integers 8), struct members and array elements
+// laid out one after another (every member here 4-byte aligned, as in a structured / byte address buffer).
+bool reshadefx::parser::sopt_sizeof(const type &t, uint32_t &size)
+{
+	uint32_t one = 0;
+	if (t.is_struct())
+	{
+		for (const member_type &m : _codegen->get_struct(t.struct_definition).member_list)
+		{
+			uint32_t s = 0;
+			if (!sopt_sizeof(m.type, s))
+				return false;
+			one += s;
+		}
+	}
+	else if (t.is_numeric())
+		one = (t.has(type::q_sopt_wide) ? 8 : 4) * t.components();
+	else
+		return false;
+	if (t.is_unbounded_array())
+		return false;
+	size = one * (t.is_array() ? t.array_length : 1);
+	return true;
+}
+
+// sopt: HLSL matrix truncation (float3x3 from a float4x4: the upper left rows and columns, in casts, initializers and
+// assignments); false (exp unchanged) when it does not apply.
+bool reshadefx::parser::sopt_truncate_matrix(expression &exp, const type &to, const location &loc)
+{
+	if (!sopt_hlsl || !exp.type.is_matrix() || !to.is_matrix() || exp.type.is_array() || to.is_array() ||
+		to.rows > exp.type.rows || to.cols > exp.type.cols || (to.rows == exp.type.rows && to.cols == exp.type.cols))
+		return false;
+	std::vector<expression> rows;
+	const signed char swizzle[4] = { 0, 1, 2, 3 };
+	for (unsigned int row = 0; row < to.rows; ++row)
+	{
+		expression e = exp;
+		e.add_constant_index_access(row);
+		if (to.cols < exp.type.cols)
+			e.add_swizzle_access(swizzle, to.cols);
+		e.add_cast_operation({ to.base, to.cols, 1 });
+		rows.push_back(std::move(e));
+	}
+	for (expression &e : rows)
+		e.reset_to_rvalue(loc, _codegen->emit_load(e), e.type);
+	reshadefx::type t = to;
+	t.qualifiers = 0;
+	exp.reset_to_rvalue(loc, _codegen->emit_construct(loc, t, rows), t);
+	return true;
+}
+
 // sopt: obj.name(args) on an HLSL struct; '(' is next.
-bool reshadefx::parser::sopt_method_call(const std::string &name, const location &loc, expression &exp)
+bool reshadefx::parser::sopt_method_call(const std::string &name, const location &loc, expression &exp, char close)
 {
 	const auto qualified = _sopt_struct_names.find(exp.type.struct_definition);
 	const auto methods = qualified == _sopt_struct_names.end() ? _sopt_methods.end() : _sopt_methods.find(qualified->second);
@@ -289,18 +340,18 @@ bool reshadefx::parser::sopt_method_call(const std::string &name, const location
 		return error(loc, 3088, "structures do not have methods"), false;
 	const std::string identifier = qualified->second.substr(2) + "::" + name;
 	const scoped_symbol symbol = find_symbol(identifier, { "::", 0, 0 }, true);
-	if (!expect('('))
+	if (!expect(close == ']' ? '[' : '('))
 		return false;
 	std::vector<expression> arguments;
 	arguments.push_back(exp);
-	while (!peek(')'))
+	while (!peek(close))
 	{
 		if (arguments.size() > 1 && !expect(','))
 			return false;
 		if (!parse_expression_assignment(arguments.emplace_back()))
 			return false;
 	}
-	if (!expect(')'))
+	if (!expect(close))
 		return false;
 	// A method that changes its object needs an l-value: a call result (p.Unpack().Add(1)) goes through a copy
 	const bool changes = symbol.function == nullptr || symbol.function->parameter_list.empty() || symbol.function->parameter_list[0].type.has(type::q_out);
@@ -424,6 +475,15 @@ bool reshadefx::parser::sopt_emit_call(const reshadefx::location &location, cons
 		const codegen::id temp_variable = _codegen->define_variable(param.location, param.type);
 		parameters[i].reset_to_lvalue(param.location, temp_variable, param.type);
 
+		if (!param.sopt_default_text.empty())
+		{
+			expression value;
+			if (!sopt_parse_text(param.sopt_default_text, location, &value))
+				return false;
+			value.add_cast_operation(param.type);
+			sopt_store(parameters[i], _codegen->emit_load(value));
+			continue;
+		}
 		const codegen::id argument_value = _codegen->emit_constant(param.type, param.default_value);
 		sopt_store(parameters[i], argument_value);
 	}
@@ -493,6 +553,19 @@ void reshadefx::parser::sopt_store(const expression &chain, uint32_t value)
 bool reshadefx::parser::accept_type_class(type &type)
 {
 	type.rows = type.cols = 0;
+
+	// sopt: HLSL "unsigned int" (and "unsigned intN")
+	if (sopt_hlsl && peek(tokenid::reserved) && _token_next.literal_as_string == "unsigned")
+	{
+		consume();
+		if (!accept_type_class(type) || type.base != type::t_int)
+		{
+			error(_token.location, 3000, "sopt: 'unsigned' before a type other than int");
+			return false;
+		}
+		type.base = type::t_uint;
+		return true;
+	}
 
 	// sopt: GLSL type names
 	// nonuniformEXT and precision qualifiers (highp int x, in parameters and locals too): skipped
@@ -940,10 +1013,11 @@ bool reshadefx::parser::accept_type_qualifiers(type &type)
 {
 	unsigned int qualifiers = 0;
 
-	// sopt: HLSL matrix layout (row_major float4x4 m;): only how the matrix is stored, rows read the same; inline on a
+	// sopt: HLSL matrix layout (row_major float4x4 m;): only how the matrix is stored, rows read the same; globallycoherent
+	// (a UAV's cache coherence); inline on a
 	// function (every HLSL function is inlined)
 	while (sopt_hlsl && peek(tokenid::reserved) && (_token_next.literal_as_string == "row_major" || _token_next.literal_as_string == "column_major" ||
-		_token_next.literal_as_string == "inline"))
+		_token_next.literal_as_string == "inline" || _token_next.literal_as_string == "globallycoherent"))
 		consume();
 
 	// Storage
@@ -1166,6 +1240,29 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 			}
 		}
 	}
+	// sopt: HLSL 2021 sizeof(type or expression), a uint constant
+	else if (sopt_hlsl && peek(tokenid::reserved) && _token_next.literal_as_string == "sizeof")
+	{
+		consume();
+		if (!expect('('))
+			return false;
+		type t = {};
+		backup();
+		if (!parse_type(t) || !peek(')'))
+		{
+			restore();
+			expression e; // parsed for its type only
+			if (!parse_expression(e))
+				return false;
+			t = e.type;
+		}
+		if (!expect(')'))
+			return false;
+		uint32_t size = 0;
+		if (!sopt_sizeof(t, size))
+			return error(location, 3000, "sopt: sizeof of this type"), false;
+		exp.reset_to_rvalue_constant(location, size);
+	}
 	else if (accept('('))
 	{
 		// This backup may get overridden in 'accept_type_class', but should point to the same token still
@@ -1218,6 +1315,10 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 					exp.reset_to_rvalue(location, _codegen->emit_load(exp), cast_type);
 					return true;
 				}
+
+				// sopt: HLSL matrix truncation ((float3x3)m4x4: the upper left rows and columns)
+				if (sopt_truncate_matrix(exp, cast_type, location))
+					return true;
 
 				// Check if a cast between these types is valid
 				if (!type::rank(exp.type, cast_type))
@@ -1741,6 +1842,16 @@ sopt_postfix:
 			continue;
 		}
 
+		// sopt: obj[i] on an HLSL struct with operator[]
+		if (sopt_hlsl && peek('[') && exp.type.is_struct() && !exp.type.is_array())
+			if (const auto q = _sopt_struct_names.find(exp.type.struct_definition); q != _sopt_struct_names.end())
+				if (const auto m = _sopt_methods.find(q->second); m != _sopt_methods.end() && m->second.count("__sopt_op_index"))
+				{
+					if (!sopt_method_call("__sopt_op_index", location, exp, ']'))
+						return false;
+					continue;
+				}
+
 		// Check if a postfix operator exists
 		if (accept_postfix_op())
 		{
@@ -1964,6 +2075,9 @@ sopt_postfix:
 			if (!parse_expression(index_exp) || !expect(']'))
 				return false;
 
+			// sopt: HLSL converts a float index to uint
+			if (sopt_hlsl && index_exp.type.is_scalar() && index_exp.type.is_floating_point())
+				index_exp.add_cast_operation({ type::t_uint, 1, 1 });
 			if (!index_exp.type.is_scalar() || !index_exp.type.is_integral())
 			{
 				error(index_exp.location, 3120, "invalid type for index - index must be an integer scalar");
@@ -2384,6 +2498,8 @@ bool reshadefx::parser::parse_expression_assignment(expression &lhs_exp)
 		// sopt: x = { ... } (HLSL, ReShade FX 6.9): the list fills x (see sopt_fill)
 		if (!sopt_glsl && op == static_cast<tokenid>('=') && !sopt_fill(rhs_exp, lhs_exp.type))
 			return false;
+		if (op == static_cast<tokenid>('='))
+			sopt_truncate_matrix(rhs_exp, lhs_exp.type, rhs_exp.location);
 		if (!type::rank(lhs_exp.type, rhs_exp.type))
 		{
 			error(rhs_exp.location, 3020, "cannot convert these types (from " + rhs_exp.type.description() + " to " + lhs_exp.type.description() + ')');

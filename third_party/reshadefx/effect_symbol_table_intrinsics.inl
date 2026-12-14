@@ -1208,6 +1208,19 @@ IMPLEMENT_INTRINSIC_SPIRV(min, 1, {
 		.add(args[0].base)
 		.add(args[1].base);
 	})
+// sopt: HLSL's uint overloads (max(1u, x) chose the float one)
+DEFINE_INTRINSIC(min, 2, uint, uint, uint)
+DEFINE_INTRINSIC(min, 2, uint2, uint2, uint2)
+DEFINE_INTRINSIC(min, 2, uint3, uint3, uint3)
+DEFINE_INTRINSIC(min, 2, uint4, uint4, uint4)
+IMPLEMENT_INTRINSIC_SPIRV(min, 2, {
+	return
+	add_instruction(spv::OpExtInst, convert_type(res_type))
+		.add(_glsl_ext)
+		.add(spv::GLSLstd450UMin)
+		.add(args[0].base)
+		.add(args[1].base);
+	})
 
 // ret max(x, y)
 DEFINE_INTRINSIC(max, 0, int, int, int)
@@ -1243,6 +1256,19 @@ IMPLEMENT_INTRINSIC_SPIRV(max, 1, {
 	add_instruction(spv::OpExtInst, convert_type(res_type))
 		.add(_glsl_ext)
 		.add(spv::GLSLstd450FMax)
+		.add(args[0].base)
+		.add(args[1].base);
+	})
+// sopt: HLSL's uint overloads (max(1u, x) chose the float one)
+DEFINE_INTRINSIC(max, 2, uint, uint, uint)
+DEFINE_INTRINSIC(max, 2, uint2, uint2, uint2)
+DEFINE_INTRINSIC(max, 2, uint3, uint3, uint3)
+DEFINE_INTRINSIC(max, 2, uint4, uint4, uint4)
+IMPLEMENT_INTRINSIC_SPIRV(max, 2, {
+	return
+	add_instruction(spv::OpExtInst, convert_type(res_type))
+		.add(_glsl_ext)
+		.add(spv::GLSLstd450UMax)
 		.add(args[0].base)
 		.add(args[1].base);
 	})

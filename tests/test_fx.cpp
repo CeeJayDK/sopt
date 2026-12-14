@@ -1597,6 +1597,14 @@ TEST(fx_hlsl_glsl_extras) {
   CHECK(regionOn(h, 13) != nullptr);  // fmod
   CHECK(regionOn(h, 15) != nullptr);  // select (HLSL 2021)
   CHECK(regionOn(regionsOf("sopt_sm6.hlsl", false), 11) != nullptr);  // newer HLSL syntax (2026-12-12)
+  {
+    // inline methods with #ifdef between ')' and '{', array typedefs, globallycoherent, unsigned int, Gather on a
+    // float texture, wave intrinsics (inputs, no range), Interlocked on a local resource / array element (2026-12-14)
+    const auto sm = regionsOf("sopt_sm6_more.hlsl", false);
+    const fx::Region* r = regionOn(sm, 28);
+    CHECK(r != nullptr);
+    if (r) CHECK(r->original.find("WaveActiveSum") == std::string::npos);  // s is a variable there
+  }
   const auto en = regionsOf("sopt_entries.hlsl", false);  // no main: entry points found by signature
   for (uint32_t line : {12u, 19u, 28u}) CHECK(regionOn(en, line) != nullptr);  // PSMain, PS returning a struct, CSMain
   // HLSL 2021 structs with functions (WickedEngine's SH_Lite.hlsli): a method that only reads its object is a pure call

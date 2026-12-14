@@ -129,7 +129,7 @@ namespace reshadefx
 		std::vector<std::pair<std::string, location>> _sopt_named; // sopt: initializer text and location
 
 		// sopt: HLSL mode helpers (see sopt_hlsl)
-		bool sopt_parse_text(const std::string &text, const location &loc, expression *exp);
+		bool sopt_parse_text(const std::string &text, const location &loc, expression *exp, bool statements = false);
 		bool sopt_skip_parens();
 		bool sopt_hlsl_declaration(bool &handled, bool &parse_success);
 		struct sopt_resource
@@ -161,6 +161,7 @@ namespace reshadefx
 		static std::string sopt_resource_text(const sopt_resource &res);
 		bool sopt_declare_standins(const sopt_resource &res, const location &loc);
 		std::string _sopt_raw_name; // see sopt_parse_raw
+		bool _sopt_wave_declared = false; // the wave intrinsics' stand-ins (sopt_hlsl_intrinsic)
 		bool sopt_parse_raw(const std::string &text, const location &loc, expression *exp, const std::string &raw);
 		bool sopt_parse_global(const std::string &text, const location &loc);
 		uint32_t sopt_handle_shape(sopt_resource res, const location &loc);
@@ -197,7 +198,9 @@ namespace reshadefx
 		bool sopt_out_of_line(size_t start, const location &loc);
 		bool sopt_enter_scope_text(const std::string &scope, const std::string &text, const location &loc, const std::string &this_struct);
 		bool sopt_this_member(const std::string &identifier, const scoped_symbol &symbol, const location &loc, expression &exp, bool &handled);
-		bool sopt_method_call(const std::string &name, const location &loc, expression &exp);
+		bool sopt_method_call(const std::string &name, const location &loc, expression &exp, char close = ')');
+		bool sopt_sizeof(const type &t, uint32_t &size);
+		bool sopt_truncate_matrix(expression &exp, const type &to, const location &loc);
 		bool sopt_emit_call(const reshadefx::location &location, const std::string &identifier, scoped_symbol symbol, std::vector<expression> &arguments, expression &exp, bool precise);
 		bool sopt_glsl_declaration(bool &handled, bool &parse_success);
 		static bool sopt_glsl_intrinsic_name(const std::string &name);
@@ -220,3 +223,6 @@ namespace reshadefx
 		std::vector<uint32_t> _loop_continue_target_stack;
 	};
 }
+
+// sopt: the SM 6 wave / quad intrinsic of this name (its canonical spelling), or null.
+const char *sopt_wave_op_name(const std::string &name);

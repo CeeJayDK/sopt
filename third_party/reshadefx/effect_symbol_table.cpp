@@ -169,7 +169,9 @@ unsigned int reshadefx::type::rank(const type &src, const type &dst)
 	assert(src.base > 0 && src.base <= 7); // bool - float
 	assert(dst.base > 0 && dst.base <= 7);
 
-	const unsigned int rank = ranks[src.base - 1][dst.base - 1] << 2;
+	// sopt: the same base type ranks above a conversion between precisions (float -> float over float -> min16float,
+	// as in HLSL: WickedEngine's half / float overloads and template instances); the table's ranks keep their order
+	const unsigned int rank = (ranks[src.base - 1][dst.base - 1] << 3) + (src.base == dst.base ? 4 : 0);
 
 	if ((src.is_scalar() && dst.is_vector()))
 		return rank >> 1; // Scalar to vector promotion has a lower rank

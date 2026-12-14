@@ -3374,3 +3374,18 @@ Compared with the family's expected values and with earlier reports of the same 
   thread) or abort, sopt-fx prints the reason and every activity, writes <out>/sopt-crash.txt (plus the command line)
   and exits 3; a second crashing thread waits for the first report. SweetOpt.bat points to the file. Tested with an
   injected null write and an uncaught exception in two search threads.
+- SM 6 / HLSL 2021 parsing, round 2 (2026-12-14; DirectX-Graphics-Samples and WickedEngine as test sets):
+  struct methods with #ifdef lines between ')' and '{' (were taken for prototypes); methods ordered so a sibling
+  called before its definition is parsed first (no recursion in HLSL; `obj.f(` is not a sibling call);
+  `operator[]` as the method __sopt_op_index, called by obj[i]; Interlocked* on an element of a resource array and on
+  a local / parameter holding a resource; array typedefs (one dimension); globallycoherent (skipped); `unsigned int`;
+  Gather on a single-channel float texture (a 4-wide sampler stand-in); bitfields (uint x : 24; read as the whole
+  uint, const so a shader writing one is refused); a struct declared in a function (also with variables); sizeof
+  (4 bytes a component, 8 for 64-bit, members / elements summed; a row of a flattened 2-D array is not handled);
+  `return f();` in a void function; static const without initializer; float indices (uint); matrix truncation in
+  casts, initializers and assignments; non-literal default parameters (text parsed at each call); clip(x) as
+  `if (any(x < 0)) discard;`; uint overloads of min / max (ReShade has none: max(1u, x) chose the float one);
+  overload ranking prefers the same base type over float <-> min16float (was ambiguous for WickedEngine's half
+  overloads and template instances). Wave / quad intrinsics (WaveActiveSum, QuadReadAcrossX, ...) read as texture
+  fetches of stand-ins (__sopt_wave_*): the call, arguments included, is a region input with no range (not the
+  [0, 1] guess of unknown textures; left out of sopt-facts.txt).

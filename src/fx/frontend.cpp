@@ -485,6 +485,7 @@ std::vector<std::string> unrangedTextures(const Effect& fx) {
     std::string sem = s.textureSemantic;
     for (char& c : sem) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     if (sem == "COLOR" || sem == "SV_TARGET" || sem == "DEPTH") continue;
+    if (s.textureName.rfind("__sopt_wave_", 0) == 0) continue;  // wave intrinsics' stand-ins
     switch (s.format) {
       case F::r8: case F::rg8: case F::rgba8: case F::rgb10a2:
       case F::r16: case F::rg16: case F::rgba16: continue;
@@ -610,6 +611,12 @@ size_t fetchOpen(const std::string& t, size_t i) {
       while (k < t.size() && (t[k] == ' ' || t[k] == '\t')) ++k;
       return k < t.size() && t[k] == '(' ? k : std::string::npos;
     }
+  }
+  // SM 6 wave / quad intrinsics read as fetches of a stand-in (reshadefx sopt_wave_ops): the call is an input.
+  if (!fx && sopt_wave_op_name(name)) {
+    size_t k = j;
+    while (k < t.size() && (t[k] == ' ' || t[k] == '\t')) ++k;
+    return k < t.size() && t[k] == '(' ? k : std::string::npos;
   }
   if (!fx && tlBracketFetches && tlBracketFetches->count(name)) {
     size_t k = j;
@@ -2975,6 +2982,7 @@ Range Extractor::samplerRange(uint32_t valueId) {
     return Range::unknown();
   }
   const SamplerInfo& s = si->second;
+  if (s.textureName.rfind("__sopt_wave_", 0) == 0) return Range::unknown();  // a wave intrinsic's stand-in
   using F = reshadefx::texture_format;
   const std::string sem = upper(s.textureSemantic);
   if ((sem == "COLOR" || sem == "SV_TARGET") && opt_.hdrBackBuffer)
