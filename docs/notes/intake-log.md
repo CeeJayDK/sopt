@@ -663,3 +663,25 @@ Written by tools/site/report_intake.py (the report-intake workflow): what came i
 - upload 1: stagebench, NVIDIA GeForce GTX 1660 (driver 32.0.16.2114): `docs/stagebench/nvidia-gtx-1660-ps-18.csv` (StageBench 0.11.0)
 - upload 1: stagebench, NVIDIA GeForce GTX 1660 (driver 32.0.16.2114): `docs/stagebench/nvidia-gtx-1660-vs-18.csv` (StageBench 0.11.0)
 - upload 1: texbench, NVIDIA GeForce GTX 1660 (driver 32.0.16.2114): `docs/texbench/nvidia-gtx-1660-24.csv`, `docs/texbench/nvidia-gtx-1660-24-order.png`, `docs/texbench/nvidia-gtx-1660-24-order-zoom.png` (TexBench 0.11.0)
+
+## 2026-12-15 14:10 UTC
+- upload 1: opbench, NVIDIA GeForce RTX 3070 (driver 32.0.16.2147): `docs/opbench/nvidia-rtx-3070.csv` (OpBench 0.11.0)
+- upload 1: shaderinfo, NVIDIA GeForce RTX 3070 (driver NVIDIA 621.47 (621.47)): `docs/shaderinfo/nvidia-rtx-3070.txt`
+- upload 1: stagebench, NVIDIA GeForce RTX 3070 (driver 32.0.16.2147): `docs/stagebench/nvidia-rtx-3070-ps.csv` (StageBench 0.11.0)
+- upload 1: stagebench, NVIDIA GeForce RTX 3070 (driver 32.0.16.2147): `docs/stagebench/nvidia-rtx-3070-vs.csv` (StageBench 0.11.0)
+- upload 1: texbench, NVIDIA GeForce RTX 3070 (driver 32.0.16.2147): `docs/texbench/nvidia-rtx-3070.csv`, `docs/texbench/nvidia-rtx-3070-order.png`, `docs/texbench/nvidia-rtx-3070-order-zoom.png` (TexBench 0.11.0)
+- upload 2: opbench, AMD Radeon(TM) Graphics (driver 32.0.21045.29003): `docs/opbench/amd-radeon-0x13c0.csv` (OpBench 0.11.0)
+- upload 2: opbench, NVIDIA GeForce RTX 5090 (driver 32.0.16.2147): `docs/opbench/nvidia-rtx-5090-2.csv` (OpBench 0.11.0)
+- upload 2: shaderinfo, AMD Radeon(TM) Graphics (driver AMD proprietary driver 26.11.2 (AMD proprietary shader compiler) (2.0.353)): `docs/shaderinfo/amd-radeon-0x13c0-2.txt`
+- upload 2: shaderinfo, NVIDIA GeForce RTX 5090 (driver NVIDIA 621.47 (621.47)): `docs/shaderinfo/nvidia-rtx-5090.txt`
+- upload 2: stagebench, AMD Radeon(TM) Graphics (driver 32.0.21045.29003): `docs/stagebench/amd-radeon-0x13c0-ps.csv` (StageBench 0.11.0)
+- upload 2: stagebench, NVIDIA GeForce RTX 5090 (driver 32.0.16.2147): `docs/stagebench/nvidia-rtx-5090-ps.csv` (StageBench 0.11.0)
+- upload 2: stagebench, AMD Radeon(TM) Graphics (driver 32.0.21045.29003): `docs/stagebench/amd-radeon-0x13c0-vs.csv` (StageBench 0.11.0)
+- upload 2: stagebench, NVIDIA GeForce RTX 5090 (driver 32.0.16.2147): `docs/stagebench/nvidia-rtx-5090-vs.csv` (StageBench 0.11.0)
+- upload 2: texbench, AMD Radeon(TM) Graphics (driver 32.0.21045.29003): `docs/texbench/amd-radeon-0x13c0.csv`, `docs/texbench/amd-radeon-0x13c0-order.png`, `docs/texbench/amd-radeon-0x13c0-order-zoom.png` (TexBench 0.11.0)
+- upload 2: texbench, NVIDIA GeForce RTX 5090 (driver 32.0.16.2147): `docs/texbench/nvidia-rtx-5090.csv`, `docs/texbench/nvidia-rtx-5090-order.png`, `docs/texbench/nvidia-rtx-5090-order-zoom.png` (TexBench 0.11.0)
+- upload 3: opbench, AMD Radeon RX 9070 XT (driver 32.0.32029.2010): `docs/opbench/amd-radeon-rx-9070-xt-6.csv` (OpBench 0.11.0)
+- upload 3: shaderinfo, AMD Radeon RX 9070 XT (driver AMD proprietary driver 26.11.2 (LLPC) (2.0.416)): `docs/shaderinfo/amd-radeon-rx-9070-xt-6.txt`
+- upload 3: stagebench, AMD Radeon RX 9070 XT (driver 32.0.32029.2010): `docs/stagebench/amd-radeon-rx-9070-xt-ps-2.csv` (StageBench 0.11.0)
+- upload 3: stagebench, AMD Radeon RX 9070 XT (driver 32.0.32029.2010): `docs/stagebench/amd-radeon-rx-9070-xt-vs-2.csv` (StageBench 0.11.0)
+- upload 3: texbench, AMD Radeon RX 9070 XT (driver 32.0.32029.2010): `docs/texbench/amd-radeon-rx-9070-xt-6.csv`, `docs/texbench/amd-radeon-rx-9070-xt-6-order.png`, `docs/texbench/amd-radeon-rx-9070-xt-6-order-zoom.png` (TexBench 0.11.0)
