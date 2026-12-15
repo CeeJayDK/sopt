@@ -171,7 +171,9 @@ unsigned int reshadefx::type::rank(const type &src, const type &dst)
 
 	// sopt: the same base type ranks above a conversion between precisions (float -> float over float -> min16float,
 	// as in HLSL: WickedEngine's half / float overloads and template instances); the table's ranks keep their order
-	const unsigned int rank = (ranks[src.base - 1][dst.base - 1] << 3) + (src.base == dst.base ? 4 : 0);
+	// (a resource handle of the same shape above one of another: Texture2D / Texture2D<half4> overloads)
+	const unsigned int rank = (ranks[src.base - 1][dst.base - 1] << 3) + (src.base == dst.base ? 4 : 0) +
+		(src.struct_definition != 0 && src.struct_definition == dst.struct_definition ? 1 : 0);
 
 	if ((src.is_scalar() && dst.is_vector()))
 		return rank >> 1; // Scalar to vector promotion has a lower rank
@@ -239,8 +241,11 @@ bool reshadefx::symbol_table::insert_symbol(const std::string &name, const symbo
 	assert(symbol.id != 0 || symbol.op == symbol_type::constant);
 
 	// Make sure the symbol does not exist yet
-	if (symbol.op != symbol_type::function && find_symbol(name, _current_scope, true).id != 0)
-		return false;
+	// (sopt: a constant buffer may have its struct's name: ConstantBuffer<Constants> Constants)
+	if (symbol.op != symbol_type::function)
+		if (const auto existing = find_symbol(name, _current_scope, true); existing.id != 0 &&
+			!(sopt_hide_structs && symbol.op == symbol_type::variable && existing.op == symbol_type::structure))
+			return false;
 
 	// Insertion routine which keeps the symbol stack sorted by namespace level
 	const auto insert_sorted = [](auto &vec, const auto &item) {

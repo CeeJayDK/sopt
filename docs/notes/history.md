@@ -3404,3 +3404,15 @@ Compared with the family's expected values and with earlier reports of the same 
   loop makes regions reading it skip). SV_Position has the pixel range only in ps / vs / cs; SV_DomainLocation [0, 1].
   No cost models per stage: the default model is used. Not yet: RayQuery, matrix system values (ObjectToWorld3x4),
   uint system values as float inputs ("non-float texture fetch"), barycentrics' [0, 1].
+- SM 6 parsing, round 3 (2026-12-15): half as a type of its own where a file overloads for half and float (an ambiguous
+  call in a file using half: read again with half = min16float, so its costs are min16float's; without
+  -enable-16bit-types DXC gives half 32 bits); handles of another shape rank below the same shape (Texture2D /
+  Texture2D<half4> overloads); RayQuery<flags> as a handle (kind 'q'), its methods stand-in values whose text names no
+  input (two CommittedRayT() calls around Proceed() are two values: a variable holding one is an input, a window over
+  the call is skipped); RAY_FLAG_* / COMMITTED_* / CANDIDATE_* / HIT_KIND_* constants; and() / or(); function prototypes
+  with the body further down (moveCallers, the GLSL text move, now for HLSL too: attributes, template lines and
+  semantics, callers through other functions); Name[i].xy = v on an RW texture (parses, "resource write shape" skip);
+  scalars written to float2 / float3 elements; ConstantBuffer<T> Name[N] and a name equal to its struct's; centroid,
+  `uint const x`, a variable named pass, ';' after a method, [unroll(N)], #pragma anywhere, uint2-4 / int2-4 structured
+  buffer writes (tex1Dstore). Left: prototypes without a body (DXR library imports), work graphs, RWTexture1DArray,
+  ObjectToWorld3x4, IncrementCounter, global constants computed by user functions, DXC's own <...> includes.

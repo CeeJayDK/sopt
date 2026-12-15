@@ -13,7 +13,7 @@ docs/notes/history.md.
 - **Reads more modern HLSL:** shaders written for newer DirectX 12 projects (HLSL 2021: structs with functions,
   `select`, `typedef` and more) now load, and shaders whose main function has another name than `main` are found.
 - **Reads many more DirectX 12 shaders:** most shaders of big DirectX 12 engines now load, including ones that use
-  wave operations, bitfields and other Shader Model 6 features (in a test on one engine: 266 of 336 files, up from 4).
+  wave operations, bitfields and other Shader Model 6 features (in a test on one engine: 318 of 336 files, up from 4).
 - **All shader stages:** besides pixel, vertex and compute shaders, SweetOpt now also optimizes the math in geometry,
   tessellation, mesh and ray tracing shaders. Their special instructions are left as they are.
 - **Finds a little more:** the search tries the kinds of rewrites that paid off most in earlier runs first.

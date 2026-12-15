@@ -51,6 +51,7 @@ namespace reshadefx
 			_escape_string_literals = lexer._escape_string_literals;
 			sopt_glsl = lexer.sopt_glsl;
 			sopt_hlsl = lexer.sopt_hlsl;
+			sopt_hlsl_half = lexer.sopt_hlsl_half;
 			_ignore_line_directives = lexer._ignore_line_directives;
 
 			return *this;
@@ -114,6 +115,7 @@ namespace reshadefx
 		bool sopt_glsl = false;
 		/// sopt (HLSL mode): words ReShade FX reserves and HLSL leaves free stay identifiers (uint packed = ...).
 		bool sopt_hlsl = false;
+		bool sopt_hlsl_half = false; // half as min16float instead of float (see parser::sopt_hlsl_half)
 	private:
 		bool _escape_string_literals;
 	};

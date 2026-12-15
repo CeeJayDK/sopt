@@ -1610,6 +1610,14 @@ TEST(fx_hlsl_glsl_extras) {
     if (const fx::Region* m = regionOn(st, 98))
       for (const auto& f : m->facts) CHECK(f.suggestWhy.empty());  // WorldRayDirection(): no [0, 1] guess
   }
+  // half / float overloads, prototypes (CSMain moves after Later, its lines keep their numbers), RayQuery: two reads of
+  // its state are two values, so no region from them (38 only as a function of first and last)
+  const auto cl = regionsOf("sopt_sm6_calls.hlsl", false);
+  CHECK(regionOn(cl, 52) != nullptr);
+  size_t on38 = 0;
+  for (const auto& r : cl) on38 += r.line == 38;
+  CHECK(on38 == 1);
+  if (const fx::Region* m = regionOn(cl, 38)) CHECK(m->facts.size() == 2);
   const auto en = regionsOf("sopt_entries.hlsl", false);  // no main: entry points found by signature
   for (uint32_t line : {12u, 19u, 28u}) CHECK(regionOn(en, line) != nullptr);  // PSMain, PS returning a struct, CSMain
   // HLSL 2021 structs with functions (WickedEngine's SH_Lite.hlsli): a method that only reads its object is a pure call

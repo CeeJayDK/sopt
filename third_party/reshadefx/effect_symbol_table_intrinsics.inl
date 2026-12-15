@@ -3660,6 +3660,8 @@ IMPLEMENT_INTRINSIC_SPIRV(tex2DgatherA, 2, {
 // tex1Dstore(s, coords, value)
 DEFINE_INTRINSIC(tex1Dstore, 0, void, storage1d_int, int, int)
 DEFINE_INTRINSIC(tex1Dstore, 0, void, storage1d_uint, int, uint)
+DEFINE_INTRINSIC(tex1Dstore, 0, void, storage1d_int4, int, int4) // sopt: ReShade lacks these two
+DEFINE_INTRINSIC(tex1Dstore, 0, void, storage1d_uint4, int, uint4)
 DEFINE_INTRINSIC(tex1Dstore, 0, void, storage1d_float, int, float)
 DEFINE_INTRINSIC(tex1Dstore, 0, void, storage1d_float4, int, float4)
 IMPLEMENT_INTRINSIC_GLSL(tex1Dstore, 0, {

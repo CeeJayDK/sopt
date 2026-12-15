@@ -44,6 +44,9 @@ namespace reshadefx
 		/// function named sopt_hlsl_entry is the pixel shader entry point.
 		/// </summary>
 		bool sopt_hlsl = false;
+		/// sopt: read HLSL's half as min16float, for files with half and float overloads of a function (half is a type
+		/// of its own in DXC, also where it has 32 bits).
+		bool sopt_hlsl_half = false;
 		std::string sopt_hlsl_entry = "main";
 		/// sopt: more HLSL entry points (plain HLSL without a main: found by signature)
 		std::set<std::string> sopt_hlsl_entries;
@@ -203,6 +206,7 @@ namespace reshadefx
 		bool sopt_sizeof(const type &t, uint32_t &size);
 		token sopt_peek_second() const;
 		void sopt_skip_stage_modifiers();
+		static bool sopt_ray_constant(const std::string &name, uint32_t &value);
 		bool sopt_truncate_matrix(expression &exp, const type &to, const location &loc);
 		bool sopt_emit_call(const reshadefx::location &location, const std::string &identifier, scoped_symbol symbol, std::vector<expression> &arguments, expression &exp, bool precise);
 		bool sopt_glsl_declaration(bool &handled, bool &parse_success);

@@ -619,7 +619,8 @@ bool reshadefx::parser::accept_type_class(type &type)
 		// (geometry shader output streams too: kind 'o', Append and RestartStrip)
 		const std::string w = _token_next.literal_as_string;
 		const bool stream = w == "TriangleStream" || w == "LineStream" || w == "PointStream";
-		const bool sampler = stream || w == "SamplerState" || w == "SamplerComparisonState" || w == "RaytracingAccelerationStructure";
+		const bool query = w == "RayQuery";
+		const bool sampler = stream || query || w == "SamplerState" || w == "SamplerComparisonState" || w == "RaytracingAccelerationStructure";
 		if (sampler || sopt_resource_word(w))
 		{
 			const location loc = _token_next.location;
@@ -627,11 +628,13 @@ bool reshadefx::parser::accept_type_class(type &type)
 			std::string element;
 			if (!sampler && accept('<') && !sopt_template_text(element))
 				return false;
-			if (stream && (!expect('<') || !sopt_template_text(element)))
+			if ((stream || query) && (!expect('<') || !sopt_template_text(element)))
 				return false;
 			sopt_resource res = sopt_resource_shape(w, element);
 			if (sampler)
-				res.kind = stream ? 'o' : 's';
+				res.kind = stream ? 'o' : query ? 'q' : 's';
+			if (query)
+				res.element.clear(), res.base = 'u', res.rows = 1; // one shape, whatever the flags
 			const uint32_t shape = sopt_handle_shape(res, loc);
 			if (shape == 0)
 				return false;
@@ -1820,6 +1823,10 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 			if (!sopt_emit_call(location, identifier, symbol, arguments, exp, precise))
 				return false;
 		}
+		else if (uint32_t value = 0; symbol.op == symbol_type::invalid && sopt_hlsl && sopt_ray_constant(identifier, value))
+		{
+			exp.reset_to_rvalue_constant(location, value);
+		}
 		else if (symbol.op == symbol_type::invalid)
 		{
 			// Show error if no symbol matching the identifier was found
@@ -1923,7 +1930,23 @@ sopt_postfix:
 					return false;
 				continue;
 			}
-			if (res.kind == 's' || res.kind == 'o')
+			// RayQuery: its state as values sopt does not follow (a call's text does not name them: they change with Proceed)
+			if (res.kind == 'q' && peek('.'))
+			{
+				consume();
+				if (!expect(tokenid::identifier))
+					return false;
+				const std::string method = "RayQuery." + _token.literal_as_string;
+				if (!peek('(') || !sopt_hlsl_intrinsic_name(method))
+				{
+					error(location, 3000, "sopt: '" + method + "' is not supported");
+					return false;
+				}
+				if (!sopt_hlsl_intrinsic(method, location, exp))
+					return false;
+				continue;
+			}
+			if (res.kind == 's' || res.kind == 'o' || res.kind == 'q')
 			{
 				error(location, 3000, "sopt: a method of a sampler state");
 				return false;
