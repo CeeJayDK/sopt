@@ -481,7 +481,7 @@ uint16_t fuseBits(const CostModel& m) {
   constexpr uint16_t nv = kFuseLop3 | kFuseAdd3 | kFuseAdd3Neg | kFuseShlAdd;
   static const std::pair<std::string_view, uint16_t> table[] = {
       {"amd-terascale2", kFuseBfi | kFuseBfe},
-      {"amd-gcn4", kFuseBfi | kFuseBfe},
+      {"amd-gcn4", kFuseBfi | kFuseBfe | kShlAddIsMul},  // RX 580: shladd5 8.3 = imul, shift + add 4.15; not on GCN 5, RDNA
       {"amd-gcn5", amd9},
       {"amd-rdna2", amd9 | kFuseXor3},
       {"rdna3", amd9 | kFuseXor3},

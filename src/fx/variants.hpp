@@ -108,7 +108,9 @@ bool mergeShared(RegionResult& kept, const Region& other, const std::vector<Inpu
 std::string budgetString(const Budget& b);
 
 // half: computed in min16float (halfOpCost; a min16float region on GPUs with fp16 math).
-uint32_t compiledCost(const Expr& e, const CostModel& m, const std::vector<InputDecl>& inputs = {}, bool half = false);
+// glsl: not compiled by fxc / DXC, which write (x << k) +- x as an integer multiply (kShlAddIsMul).
+uint32_t compiledCost(const Expr& e, const CostModel& m, const std::vector<InputDecl>& inputs = {}, bool half = false,
+                      bool glsl = false);
 
 // Name of the preprocessor switch of a region: SOPT_<file stem>_<line>.
 std::string switchName(const Region& r);

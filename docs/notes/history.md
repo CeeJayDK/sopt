@@ -3416,3 +3416,33 @@ Compared with the family's expected values and with earlier reports of the same 
   `uint const x`, a variable named pass, ';' after a method, [unroll(N)], #pragma anywhere, uint2-4 / int2-4 structured
   buffer writes (tex1Dstore). Left: prototypes without a body (DXR library imports), work graphs, RWTexture1DArray,
   ObjectToWorld3x4, IncrementCounter, global constants computed by user functions, DXC's own <...> includes.
+
+## Reports 2026-12-15 (RTX 3070, RTX 5090 + its Granite Ridge iGPU, RX 9070 XT #6; OpBench / StageBench / TexBench 0.11.0)
+Compared test by test with the family's other reports. All match their cost models; no pixel shader cost changes.
+- RTX 3070 (621.47): nvidia-ampere. 21.9 TFLOPS; TexBench 326 GTexels/s, 141 GPixels/s, 424 GB/s.
+- NVIDIA driver change in compute shaders, between 617.42 and 621.01: radians / degrees 7.0 (total units) against 4.4 and iadd 20.8
+  against 14.3-14.6 on Ampere (RTX 3070 on 621.47 and RTX 2050 on 621.01 alike; 3050 / 3070 Ti Laptop on 617.42 and the 3070 Ti on 560.94
+  have the old values). Same on Turing (GTX 1660, 621.14: 8.0 against 4.5, iadd 12.0 against 8.3). Pixel shaders measured the higher values
+  on the old drivers already, Ada always, Blackwell still 4.5 (621.14, 621.47). Compute costs not changed.
+- RTX 5090 (621.47): nvidia-blackwell, first StageBench and TexBench of it. 112.9 TFLOPS (ps 113.2, vs 109.3); 1723 GTexels/s, 461 GPixels/s,
+  1671 GB/s. Only arraywrite is outside the family's range (1628 against 887-1302), and the write tests in fma units.
+- Granite Ridge iGPU (0x13C0, 32.0.21045.29003): amd-rdna2, drift 0.3%. 0.53 TFLOPS, fp16 1.02; 17.5 GTexels/s, 62 GB/s. First StageBench of it.
+- RX 9070 XT #6 (32.0.32029.2010): amd-rdna4, fp32 52.2 TFLOPS, 808 GTexels/s, 623 GB/s: as before. Pixel fill 125.6 GPixels/s against
+  205.5-212.4 in the five earlier reports with a fill rate, and one-channel / two-channel 8 / 16-bit writes take half the fma units:
+  not explained (first report on this driver). Watch the next RX 9070 reports.
+
+## (x << k) + x on AMD, open item 10 (2026-12-16)
+OpBench's shladd5 (fxc: imul x, 5) against shladd5-od (shift + add as written), extra units: RX 580 8.3 / 4.15 (imul itself 8.3), in cs and ps.
+The GCN 5 iGPUs 2.1 / 2.1, RDNA 2 2.9-3.0 / 3.0, RDNA 3 and 4 equal: one v_lshl_add_u32 either way. TeraScale 2 (HD 6450) 14.7 / 12.2 total in cs,
+13.5 / 11.0 in ps: about half an op, far from its imul's 16 in the model, so not modelled. fxc (ps_5_0, O1 and O3) and DXC (ps_6_0) write (x << k) + x, x + (x << k), (x << k) - x and x - (x << k) as imul by a constant, for uint,
+int and vectors, also when the shift is read elsewhere too (the ishl then stays); a shift by a variable stays a shift. fxc also turns
+(x << 2) + (x << 4) into imul x, 20 and c + (x << 2) + x into imad (not modelled). Model: kShlAddIsMul in fuseBits (amd-gcn4), read by compiledCost
+(add = imul, shift free unless read elsewhere), not for GLSL. Little effect today: the FX front end does not read << from shaders and
+takes integer + - * only in a few places, so the pair mostly comes from sopt's own candidates.
+
+## sign() forms, open item 7 (2026-12-16)
+383 OpBench / StageBench reports with all five forms. mad(saturate(mad(x, 1e38, 0.5)), 2.0, -1.0) is the cheapest or within 0.3 units except:
+clamp(x * 1e38, -1.0, 1.0) on Turing, GTX 16 and RTX 20, all stages (12.1 against 16.0 total; sign 16.4), and in vertex shaders on RDNA 2 / 3 / 4
+(about 2 less). The select form x > 0 ? 1 : (x < 0 ? -1 : 0) won in one run only (GTX 1660 #11, against 24 other runs of the card): rule removed
+from library/rewrites.txt. signsel2 and signbits measure lower still, but are not sign (1 at 0). The Turing models cost sign 8, clamp form 8 and
+the saturate form 9, so sopt offers none of them there: clamp's min / max run on the ALU pipe beside the fma, which the additive model cannot show.

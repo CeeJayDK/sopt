@@ -123,7 +123,7 @@ bool mergeShared(RegionResult& kept, const Region& other, const std::vector<Inpu
   return true;
 }
 
-uint32_t compiledCost(const Expr& e, const CostModel& m, const std::vector<InputDecl>& inputs, bool half) {
+uint32_t compiledCost(const Expr& e, const CostModel& m, const std::vector<InputDecl>& inputs, bool half, bool glsl) {
   const auto uses = (m.fusedAdd || hasFolds(m)) ? useCounts(e) : std::vector<uint32_t>();
   const auto ct = compileTimeNodes(e, inputs);
   const auto folded = foldedNodes(e, uses, m);
@@ -139,9 +139,24 @@ uint32_t compiledCost(const Expr& e, const CostModel& m, const std::vector<Input
       if (n.value[k] != v) return false;
     return true;
   };
+  // (x << k) +- x is one integer multiply: the add pays it, the shift nothing unless something else reads it too.
+  std::vector<bool> asMul(e.nodes.size(), false);
+  std::vector<uint32_t> shiftReads(e.nodes.size(), 0);
+  if (!glsl && (fuseBits(m) & kShlAddIsMul))
+    for (uint32_t i = 0; i < e.nodes.size(); ++i) {
+      const Node& n = e.nodes[i];
+      if (n.op != Op::UAdd && n.op != Op::USub) continue;
+      for (int k = 0; k < 2 && !asMul[i]; ++k) {
+        const Node& s = e.nodes[n.args[k]];
+        if (s.op != Op::UShl || s.args[0] != n.args[1 - k] || e.nodes[s.args[1]].op != Op::Const) continue;
+        asMul[i] = true;
+        ++shiftReads[n.args[k]];
+      }
+    }
   uint32_t cost = 0;
   for (uint32_t i = 0; i < e.nodes.size(); ++i) {
     const Node& n = e.nodes[i];
+    if (shiftReads[i] && shiftReads[i] == uses[i]) continue;
     if (n.op == Op::Swizzle || n.op == Op::Construct || ct[i]) continue;
     if (const int f = m.fusedAdd ? fusedArg(e, i, uses, m.divIsMul) : -1; f >= 0 && !ct[n.args[f]]) continue;
     // Merged into another instruction (omod, 3-operand min / max, NVIDIA scale, LOP3 / IADD3 / LEA ...).
@@ -159,7 +174,7 @@ uint32_t compiledCost(const Expr& e, const CostModel& m, const std::vector<Input
     const unsigned w = width(reduce ? e.nodes[n.args[0]].type : n.type);
     if (half && isFloat(n.type))  // a division keeps divCosts (one reciprocal per divisor), at the fp16 rate
       cost += n.op == Op::Div ? (div[i] * halfCosts(m).mufuPct + 50) / 100 : halfOpCost(m, sat ? Op::Saturate : n.op, w);
-    else cost += n.op == Op::Div ? div[i] : m.opCost(sat ? Op::Saturate : n.op, w);
+    else cost += n.op == Op::Div ? div[i] : m.opCost(sat ? Op::Saturate : asMul[i] ? Op::UMul : n.op, w);
   }
   return cost;
 }

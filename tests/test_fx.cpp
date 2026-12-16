@@ -221,6 +221,25 @@ TEST(fx_compiled_cost) {
   CHECK(cost("clamp01") == cost("mul"));
 }
 
+// fxc and DXC write (x << k) +- x as imul; GCN 4's driver keeps the quarter-rate multiply (RX 580: 8.3 against 4.15).
+TEST(fx_compiled_cost_shift_add) {
+  auto cost = [](Op last, int other, int width, const char* model, bool glsl) {
+    ExprBuilder b;
+    const uint32_t x = b.input(0, Type::Uint), y = b.input(1, Type::Uint);
+    const uint32_t s = b.op(Op::UShl, x, b.constantU(2));
+    uint32_t r = b.op(last, s, other == 1 ? y : x);
+    if (width == 2) r = b.op(Op::UXor, r, s);  // the shift is read twice
+    return fx::compiledCost(b.finish(r), *costModelByName(model), {}, false, glsl);
+  };
+  const CostModel& g4 = costAmdGcn4();
+  CHECK(cost(Op::UAdd, 0, 1, "amd-gcn4", false) == g4[Op::UMul]);
+  CHECK(cost(Op::USub, 0, 1, "amd-gcn4", false) == g4[Op::UMul]);
+  CHECK(cost(Op::UAdd, 0, 1, "amd-gcn4", true) == g4[Op::UShl] + g4[Op::UAdd]);   // GLSL keeps the shift
+  CHECK(cost(Op::UAdd, 1, 1, "amd-gcn4", false) == g4[Op::UShl] + g4[Op::UAdd]);  // another value added
+  CHECK(cost(Op::UAdd, 0, 2, "amd-gcn4", false) == g4[Op::UShl] + g4[Op::UMul] + g4[Op::UXor]);
+  CHECK(cost(Op::UAdd, 0, 1, "amd-gcn5", false) < g4[Op::UMul]);  // v_lshl_add_u32
+}
+
 TEST(fx_user_ranges) {
   double lo = 0, hi = 0;
   CHECK(fx::parseRange("[0, 0.5]", lo, hi) && lo == 0.0 && hi == 0.5);

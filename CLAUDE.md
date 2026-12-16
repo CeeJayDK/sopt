@@ -25,7 +25,7 @@ go there or in the topic's own doc; CLAUDE.md keeps only rules, commands, layout
 - Fewer instructions at equal measured speed are still better (less power; faster once the bottleneck moves).
 - When asking the owner to test or download something, repeat the links in that message (CI run / artifact links).
 - Versions: raise the last digit of `project(sopt VERSION ...)` in CMakeLists.txt for every build sent to the owner or
-  testers (now 0.11.3; 0.11.0 released 2026-11-30); the next test build is 0.11.4.
+  testers (now 0.11.3: draft release 2026-12-16; 0.11.0 released 2026-11-30); the next test build is 0.11.4.
 - CHANGELOG.md: one `## <version>` section per release, add to the top section as things land (release.yml copies it).
   Changelog, release notes and README.md are for laymen (owner, 2026-10-10): plain English, short, what changes for the
   user, no option names or internals (those go in docs/notes/history.md, docs/technical.md).
@@ -161,7 +161,8 @@ The scheduled check is disabled (trigger trig_01RggLdp3vQTNdxhpVXZhXFa, owner 20
    driver-statistics (ShaderInfo) as a measured source (wait for reports); pruning sopt options (later).
 10. Stage-aware costs (owner, 2026-10-16): pixel shader costs for pixel shaders, compute for compute (StageBench,
    docs/stagebench); investigate every cs / ps / vs difference (fxc or driver?) before modelling it (history: mulpre).
-   Owner's go, waiting on data: once an AMD report has the shladd5 pair, cost (x << k) + x as fxc's imul in HLSL mode.
+   (x << k) +- x as fxc's / DXC's imul: done 2026-12-16 (kShlAddIsMul, GCN 4 only; GCN 5 and RDNA cost the same
+   both ways, TeraScale 2 pays about half an op: not modelled).
 11. Re-optimize what sopt found (owner, 2026-10-25, for when sopt has improved): run the current sopt on every found
    rule's original (library/found/, 1165 from the 0.6.4 corpus run; library/rewrites.txt's "found by sopt" rules) and
    compare with the found replacement; owner, sopt and Claude then try to beat them by hand too. An Action, not tokens. Not yet
@@ -171,9 +172,9 @@ The scheduled check is disabled (trigger trig_01RggLdp3vQTNdxhpVXZhXFa, owner 20
    full time per restart (--no-keep-survivors / --no-full-restarts). Off: --fp-coincidence (fixed, small plus),
    --td-spread (small plus), --fp-more (mixed), --td-pairs, --td-random-points (worse), --library-regroup (rarely finds
    anything). --seeds 3 still wins ~68 written regions on top of the defaults: next, find the cause behind those.
-7. sign() fast forms (owner, 2026-10-10): one (mad(saturate(mad(x, 1e38, 0.5)), 2.0, -1.0), 2.25 on every model so far)
-   beats the others everywhere; once OpBench reports cover the families, drop the slower ones from library/rewrites.txt.
-   Not before.
+7. sign() fast forms: 383 reports (2026-12-16): mad(saturate(mad(x, 1e38, 0.5)), 2.0, -1.0) is the cheapest nearly
+   everywhere, clamp(x * 1e38, -1.0, 1.0) on Turing (12 against 16) and in AMD vertex shaders; the select form is dropped.
+   Open: the Turing models price clamp = sign (8), so sopt does not offer it there (min / max run beside the fma).
 8. Intrinsics sopt still skips (75 effects, 2026-10-10): mul() (matrices) 18, fwidth 8 (needs neighbours: never). Done
    2026-10-10 (+42 regions): float % / %= (fxc's fmod), all / any (also of a vector comparison), asin / acos (fxc's
    A&S polynomial), a bool read as float (cond ? 1 : 0), atan / atan2, mul() of matrix variables (2026-10-28), uniform

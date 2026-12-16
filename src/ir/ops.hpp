@@ -211,6 +211,7 @@ enum : uint16_t {
   kFuseImad = 1 << 10,     // a * b + c on integers: NVIDIA IMAD (Volta+)
   kFuseBfe = 1 << 11,      // (a >> k) & (2^n - 1): bitfield extract (AMD, Intel, NVIDIA before Volta)
   kFuseMulScale = 1 << 12, // (a * b) * 4 / 8 / 0.5 / 0.25 / 0.125: NVIDIA FMUL post-factor (x2: fxc writes an add)
+  kShlAddIsMul = 1 << 13,  // no fuse: the driver keeps fxc's / DXC's imul for (x << k) +- x (compiledCost, HLSL only)
 };
 uint16_t fuseBits(const CostModel& m);
 inline bool hasFolds(const CostModel& m) { return m.amdFolds || fuseBits(m) != 0; }
