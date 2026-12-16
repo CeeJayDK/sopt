@@ -685,3 +685,15 @@ Written by tools/site/report_intake.py (the report-intake workflow): what came i
 - upload 3: stagebench, AMD Radeon RX 9070 XT (driver 32.0.32029.2010): `docs/stagebench/amd-radeon-rx-9070-xt-ps-2.csv` (StageBench 0.11.0)
 - upload 3: stagebench, AMD Radeon RX 9070 XT (driver 32.0.32029.2010): `docs/stagebench/amd-radeon-rx-9070-xt-vs-2.csv` (StageBench 0.11.0)
 - upload 3: texbench, AMD Radeon RX 9070 XT (driver 32.0.32029.2010): `docs/texbench/amd-radeon-rx-9070-xt-6.csv`, `docs/texbench/amd-radeon-rx-9070-xt-6-order.png`, `docs/texbench/amd-radeon-rx-9070-xt-6-order-zoom.png` (TexBench 0.11.0)
+
+## 2026-12-16 08:42 UTC
+- upload 1: opbench, NVIDIA GeForce RTX 4070 SUPER (driver 32.0.16.2140): `docs/opbench/nvidia-rtx-4070-super.csv` (OpBench 0.11.0)
+- upload 1: shaderinfo, NVIDIA GeForce RTX 4070 SUPER (driver NVIDIA 621.40 (621.40)): `docs/shaderinfo/nvidia-rtx-4070-super.txt`
+- upload 1: stagebench, NVIDIA GeForce RTX 4070 SUPER (driver 32.0.16.2140): `docs/stagebench/nvidia-rtx-4070-super-ps.csv` (StageBench 0.11.0)
+- upload 1: stagebench, NVIDIA GeForce RTX 4070 SUPER (driver 32.0.16.2140): `docs/stagebench/nvidia-rtx-4070-super-vs.csv` (StageBench 0.11.0)
+- upload 1: texbench, NVIDIA GeForce RTX 4070 SUPER (driver 32.0.16.2140): `docs/texbench/nvidia-rtx-4070-super.csv`, `docs/texbench/nvidia-rtx-4070-super-order.png`, `docs/texbench/nvidia-rtx-4070-super-order-zoom.png` (TexBench 0.11.0)
+- upload 2: opbench, NVIDIA GeForce RTX 3060 Ti (driver 32.0.16.2147): `docs/opbench/nvidia-rtx-3060-ti.csv` (OpBench 0.11.0)
+- upload 2: shaderinfo, NVIDIA GeForce RTX 3060 Ti (driver NVIDIA 621.47 (621.47)): `docs/shaderinfo/nvidia-rtx-3060-ti.txt`
+- upload 2: stagebench, NVIDIA GeForce RTX 3060 Ti (driver 32.0.16.2147): `docs/stagebench/nvidia-rtx-3060-ti-ps.csv` (StageBench 0.11.0)
+- upload 2: stagebench, NVIDIA GeForce RTX 3060 Ti (driver 32.0.16.2147): `docs/stagebench/nvidia-rtx-3060-ti-vs.csv` (StageBench 0.11.0)
+- upload 2: texbench, NVIDIA GeForce RTX 3060 Ti (driver 32.0.16.2147): `docs/texbench/nvidia-rtx-3060-ti.csv`, `docs/texbench/nvidia-rtx-3060-ti-order.png`, `docs/texbench/nvidia-rtx-3060-ti-order-zoom.png` (TexBench 0.11.0)
