@@ -31,6 +31,7 @@ namespace reshadefx
 		reshadefx::location location;
 		bool has_default_value = false;
 		reshadefx::constant default_value = {};
+		std::string sopt_default_text; // sopt (HLSL): a default that is no literal (camera = GetCamera()), parsed at each call
 		std::vector<uint32_t> sopt_dims; // sopt: the inner dimensions of a flattened multi-dimensional array
 	};
 
@@ -260,7 +261,14 @@ namespace reshadefx
 		unknown,
 		vertex,
 		pixel,
-		compute
+		compute,
+		// sopt (plain HLSL): the other stages; library = the ray tracing ones (compiled as a DXC library)
+		geometry,
+		hull,
+		domain,
+		mesh,
+		amplification,
+		library
 	};
 
 	/// <summary>

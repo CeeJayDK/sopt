@@ -18,3 +18,10 @@ void TestVS(in uint id : SV_VertexID, out float4 pos : SV_Position, out float2 u
 	pos = float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
 }
 technique Test { pass { VertexShader = TestVS; PixelShader = TestPS; } }
+// One entry per array element keeps its meaning (a scalar for a whole vector; ZenteonFX, Barbatos: 2026-12-14)
+float3 PerElement(float3 c0, float3 c1)
+{
+	float3 cp[4] = { 0.0, 1.0, c0, c1 };
+	const int2 offs[3] = { int2(0, 0), int2(-1, 0), 0 };
+	return cp[2] + cp[1] + offs[1].x;
+}

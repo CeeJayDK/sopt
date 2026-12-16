@@ -79,11 +79,11 @@ void mapLines(const std::string& out, std::map<std::pair<std::string, uint32_t>,
   }
 }
 
-// GLSL function prototypes (vec4 f(vec4 c);) with the definition further down, as WebRender's ps_quad declares
+// GLSL and HLSL function prototypes (vec4 f(vec4 c);) with the definition further down, as WebRender's ps_quad declares
 // pattern_fragment for the shader that includes it: ReShade FX has no prototypes. The prototype is dropped and every
-// function between it and the definition that calls it (ps_quad's main) moves to just after the definition, with
+// function between it and the definition that calls it (ps_quad's main), also through another one, moves to just after the definition, with
 // #line markers so its lines keep their numbers. Works on the preprocessed text (one function signature per line).
-std::string glslMoveCallers(std::string text) {
+std::string moveCallers(std::string text) {
   struct Fn {
     std::string name;
     size_t begin, end;  // the signature's line start, one past the closing '}' (or the ';' of a prototype)
@@ -97,20 +97,33 @@ std::string glslMoveCallers(std::string text) {
       const size_t eol = std::min(text.find('\n', i), text.size());
       std::smatch m;
       const std::string line = text.substr(i, eol - i);
-      if (depth == 0 && std::regex_search(line, m, sig) && line.find('=') == std::string::npos) {
+      if (depth == 0 && line.find('(') != std::string::npos && line.find('=') == std::string::npos && std::regex_search(line, m, sig)) {
         // The parameter list, then ';' (a prototype) or '{' (a definition).
         size_t p = i + m.position(0) + m.length(0), paren = 1;
         for (; p < text.size() && paren > 0; ++p) paren += text[p] == '(' ? 1 : text[p] == ')' ? -1 : 0;
-        while (p < text.size() && std::isspace(static_cast<unsigned char>(text[p]))) ++p;
+        // (HLSL: a semantic before the body)
+        for (bool semantic = false; p < text.size(); ++p) {
+          const unsigned char c = text[p];
+          semantic = semantic || c == ':';
+          if (!std::isspace(c) && c != ':' && !(semantic && (std::isalnum(c) || c == '_'))) break;
+        }
+        // HLSL attributes ([numthreads(8, 8, 1)]) and template<...> lines before the signature belong to it.
+        size_t begin = i;
+        while (begin > 0) {
+          const size_t prev = begin < 2 ? 0 : text.rfind('\n', begin - 2) + 1;
+          const size_t word = text.find_first_not_of(" \t", prev);
+          if (text[word] != '[' && text.compare(word, 8, "template") != 0) break;
+          begin = prev;
+        }
         if (p < text.size() && text[p] == ';') {
-          fns.push_back({m[1], i, p + 1, true});
+          fns.push_back({m[1], begin, p + 1, true});
         } else if (p < text.size() && text[p] == '{') {
           int d = 0;
           size_t q = p;
           for (; q < text.size(); ++q)
             if (text[q] == '{') ++d;
             else if (text[q] == '}' && --d == 0) break;
-          fns.push_back({m[1], i, q + 1, false});
+          fns.push_back({m[1], begin, q + 1, false});
           i = std::min(text.find('\n', q), text.size());
           if (i < text.size()) ++i;
           continue;
@@ -130,7 +143,7 @@ std::string glslMoveCallers(std::string text) {
       const size_t eol = std::min(text.find('\n', i), text.size());
       std::smatch m;
       const std::string l = text.substr(i, eol - i);
-      if (std::regex_search(l, m, dir)) {
+      if (l[0] == '#' && std::regex_search(l, m, dir)) {
         line = std::stol(m[1]);
         if (m[2].matched) file = m[2];
       } else {
@@ -140,18 +153,21 @@ std::string glslMoveCallers(std::string text) {
     }
     return "#line " + std::to_string(line) + file + "\n";
   };
-  for (int round = 0; round < 8; ++round) {
+  for (int round = 0; round < 64; ++round) {
     const std::vector<Fn> fns = scan();
     bool moved = false;
     for (const Fn& proto : fns) {
       if (!proto.proto) continue;
       const auto def = std::find_if(fns.begin(), fns.end(), [&](const Fn& f) { return !f.proto && f.name == proto.name && f.begin > proto.begin; });
       if (def == fns.end()) continue;
-      const std::regex call("\\b" + proto.name + "\\s*\\(");
+      std::string names = proto.name;
       std::vector<const Fn*> callers;
       for (const Fn& f : fns)
-        if (!f.proto && f.begin > proto.end && f.end <= def->begin && std::regex_search(text.begin() + f.begin, text.begin() + f.end, call))
+        if (!f.proto && f.begin > proto.end && f.end <= def->begin &&
+            std::regex_search(text.begin() + f.begin, text.begin() + f.end, std::regex("\\b(" + names + ")\\s*\\("))) {
           callers.push_back(&f);
+          names += "|" + f.name;
+        }
       // After the definition (at the next line), each moved block with its own line numbers, then the old position.
       size_t after = std::min(text.find('\n', def->end), text.size());
       if (after < text.size()) ++after;
@@ -336,10 +352,16 @@ std::unique_ptr<Effect> loadEffect(const fs::path& path, const LoadOptions& opt,
   }
   auto fx = std::make_unique<Effect>();
   fx->path = path;
-  const std::string source = opt.glsl ? glslMoveCallers(pp.output()) : pp.output();
+  std::string source = pp.output();
+  if (opt.hlsl && !opt.glsl)  // #pragma dxc diagnostic ..., #pragma warning(...): nothing to sopt, anywhere in the text
+    for (size_t i = 0; (i = source.find("_Pragma(\"", i)) != std::string::npos;) source.erase(i, source.find('\n', i) - i);
+  if (opt.glsl || opt.hlsl) source = moveCallers(source);
   // HLSL template functions: each parse notes the instances its calls need; the file is read again with them (an
   // instance may call another template, so a few rounds).
   std::set<std::string> instances;
+  bool half = false;  // an ambiguous call in a file that uses half: overloads for half and float, so it is a type of its own
+  // shortcut: half then costs as min16float, though it has 32 bits without -enable-16bit-types; a cost-only type when
+  // it picks a wrong variant somewhere
   std::unique_ptr<reshadefx::parser> last;
   for (int round = 0;; ++round) {
     fx->cg = std::make_unique<Codegen>();
@@ -350,9 +372,17 @@ std::unique_ptr<Effect> loadEffect(const fs::path& path, const LoadOptions& opt,
     parser.sopt_glsl = opt.glsl;
     parser.sopt_hlsl_entry = opt.entry;
     parser.sopt_template_instances = instances;
+    parser.sopt_hlsl_half = half;
     if (parser.sopt_hlsl && opt.entry == "main" && !std::regex_search(source, std::regex(R"(\bmain\s*\()")))
       parser.sopt_hlsl_entries = hlslEntries(source);
     if (parser.parse(source, fx->cg.get())) break;
+    if (!half && parser.sopt_hlsl && parser.errors().find("ambiguous function call") != std::string::npos &&
+        std::regex_search(source, std::regex(R"(\bhalf[1-4]?\b)"))) {
+      half = true;
+      instances.clear();
+      round = -1;
+      continue;
+    }
     if (parser.sopt_template_needed.empty() || round == 8) {
       errors = pp.errors() + parser.errors();
       return nullptr;
@@ -485,6 +515,7 @@ std::vector<std::string> unrangedTextures(const Effect& fx) {
     std::string sem = s.textureSemantic;
     for (char& c : sem) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     if (sem == "COLOR" || sem == "SV_TARGET" || sem == "DEPTH") continue;
+    if (s.textureName.rfind("__sopt_wave_", 0) == 0) continue;  // wave intrinsics' stand-ins
     switch (s.format) {
       case F::r8: case F::rg8: case F::rgba8: case F::rgb10a2:
       case F::r16: case F::rg16: case F::rgba16: continue;
@@ -610,6 +641,13 @@ size_t fetchOpen(const std::string& t, size_t i) {
       while (k < t.size() && (t[k] == ' ' || t[k] == '\t')) ++k;
       return k < t.size() && t[k] == '(' ? k : std::string::npos;
     }
+  }
+  // SM 6 wave / quad intrinsics read as fetches of a stand-in (reshadefx sopt_wave_ops): the call is an input.
+  // (not a RayQuery's method of the same name, q.WorldRayDirection(): its value changes with the query)
+  if (!fx && !(i && t[i - 1] == '.') && sopt_wave_op_name(name)) {
+    size_t k = j;
+    while (k < t.size() && (t[k] == ' ' || t[k] == '\t')) ++k;
+    return k < t.size() && t[k] == '(' ? k : std::string::npos;
   }
   if (!fx && tlBracketFetches && tlBracketFetches->count(name)) {
     size_t k = j;
@@ -2975,6 +3013,7 @@ Range Extractor::samplerRange(uint32_t valueId) {
     return Range::unknown();
   }
   const SamplerInfo& s = si->second;
+  if (s.textureName.rfind("__sopt_wave_", 0) == 0) return Range::unknown();  // a wave intrinsic's stand-in
   using F = reshadefx::texture_format;
   const std::string sem = upper(s.textureSemantic);
   if ((sem == "COLOR" || sem == "SV_TARGET") && opt_.hdrBackBuffer)
@@ -3606,8 +3645,10 @@ Range Extractor::varRangeRaw(uint32_t var, uint32_t seq, uint32_t block) {
         if (pf == paramOf_.end()) return Range::unknown();
         const Function* f = pf->second;
         const std::string sem = upper(v.semantic);
-        if (sem == "SV_POSITION" || sem == "VPOS")
+        // (pixels in pixel shaders; clip space in geometry, hull and domain shaders: no range)
+        if ((sem == "SV_POSITION" || sem == "VPOS") && f->type <= reshadefx::shader_type::compute)
           return Range::of(0, opt_.maxWidth, "SV_Position (pixels, up to --max-width)");
+        if (sem == "SV_DOMAINLOCATION") return Range::of(0, 1, "SV_DomainLocation");
         if (f->type == reshadefx::shader_type::compute && computeSemantic(sem))
           return computeInputRange(*f, sem, opt_.maxWidth);
         // Pixel shader input: what the vertex shaders of its passes write, else the
@@ -5144,6 +5185,7 @@ void Extractor::suggest(const Leaf& l, Fact& f) const {
     f.suggestWhy = why;
   };
   if (l.call) return;  // a helper's result: no guess
+  if (l.fetch && sopt_wave_op_name(l.prefix.substr(0, l.prefix.find('(')))) return;  // a wave op or system value
   if (l.fetch) return set(0, 1, "texture read (float format)");
   std::string semantic = l.semantic;
   if (const auto it = cg_.variables.find(l.var); semantic.empty() && it != cg_.variables.end())
@@ -5384,7 +5426,7 @@ std::vector<Region> Extractor::run(SkipCount& skipped) {
   std::vector<const Function*> work;
   for (const auto& f : cg_.functions)
     if ((f->type == reshadefx::shader_type::pixel || f->type == reshadefx::shader_type::compute ||
-         ((fx_.hlsl || fx_.glsl) && f->type == reshadefx::shader_type::vertex)) &&
+         ((fx_.hlsl || fx_.glsl) && f->type != reshadefx::shader_type::unknown)) &&
         reach.insert(f->uniqueName).second)
       work.push_back(f.get());
   while (!work.empty()) {

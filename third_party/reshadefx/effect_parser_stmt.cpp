@@ -7,6 +7,7 @@
 #include "effect_parser.hpp"
 #include "effect_codegen.hpp"
 #include <limits>
+#include <regex> // sopt
 #include <cctype> // std::toupper
 #include <cassert>
 #include <tuple>
@@ -14,6 +15,7 @@
 #include <iterator> // std::back_inserter
 #include <algorithm> // std::max, std::replace, std::transform
 #include <string_view>
+#include <functional> // sopt
 
 template <typename ENTER_TYPE, typename LEAVE_TYPE>
 struct scope_guard
@@ -31,7 +33,9 @@ bool reshadefx::parser::parse(std::string source, codegen *backend)
 	_lexer = new lexer(std::move(source));
 	_lexer->sopt_glsl = sopt_glsl;
 	_lexer->sopt_hlsl = sopt_hlsl;
+	_lexer->sopt_hlsl_half = sopt_hlsl_half;
 	_codegen = backend;
+	sopt_hide_structs = sopt_hlsl;
 
 	consume();
 
@@ -95,7 +99,10 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 		type t = {};
 		if (!parse_type(t) || !expect(tokenid::identifier))
 			return false;
-		_sopt_typedefs[_token.literal_as_string] = t;
+		const std::string name = _token.literal_as_string;
+		if (peek('[') && (!parse_array_length(t) || !_sopt_decl_dims.empty()))
+			return false; // shortcut: one dimension only (typedef float4 Mat44[4];)
+		_sopt_typedefs[name] = t;
 		return expect(';');
 	}
 
@@ -165,6 +172,7 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 
 		location attribute_location;
 		shader_type stype = shader_type::unknown;
+		shader_type sopt_stage = shader_type::unknown; // from [maxvertexcount], [patchconstantfunc], [domain], [outputtopology]
 		int num_threads[3] = { 0, 0, 0 };
 
 		// Read any function attributes first
@@ -188,6 +196,14 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 					stype = shader_type::pixel;
 				else if (_token.literal_as_string == "compute")
 					stype = shader_type::compute;
+				// sopt: the other stages, and the ray tracing ones (a DXC library)
+				else if (sopt_hlsl)
+				{
+					const std::string &s = _token.literal_as_string;
+					stype = s == "geometry" ? shader_type::geometry : s == "hull" ? shader_type::hull :
+						s == "domain" ? shader_type::domain : s == "mesh" ? shader_type::mesh :
+						s == "amplification" ? shader_type::amplification : shader_type::library;
+				}
 
 				if (!expect(')'))
 					return false;
@@ -224,6 +240,18 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 			}
 			else
 			{
+				// sopt: the attributes that name a stage (an explicit [shader("...")] wins)
+				if (sopt_hlsl && stype == shader_type::unknown)
+				{
+					if (attribute == "maxvertexcount")
+						sopt_stage = shader_type::geometry;
+					else if (attribute == "patchconstantfunc")
+						sopt_stage = shader_type::hull;
+					else if (attribute == "domain" && sopt_stage != shader_type::hull)
+						sopt_stage = shader_type::domain;
+					else if (attribute == "outputtopology" && sopt_stage == shader_type::unknown)
+						sopt_stage = shader_type::mesh;
+				}
 				warning(_token.location, 0, "unknown attribute '" + attribute + "'");
 				// sopt: skip its arguments ([RootSignature("...")], [WaveSize(32)], [outputtopology("triangle")])
 				if (accept('('))
@@ -238,6 +266,8 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 				return false;
 		}
 
+		if (stype == shader_type::unknown)
+			stype = sopt_stage;
 		const size_t sopt_start = _token_next.offset;
 		const location sopt_loc = _token_next.location;
 		if (type type = {}; parse_type(type)) // Type found, this can be either a variable or a function declaration
@@ -361,7 +391,7 @@ bool reshadefx::parser::parse_statement(bool scoped)
 
 		const std::string attribute = std::move(_token_next.literal_as_string);
 
-		if (!expect(tokenid::identifier) || !expect(']'))
+		if (!expect(tokenid::identifier) || (sopt_hlsl && peek('(') && !sopt_skip_parens()) || !expect(']')) // sopt: [unroll(8)]
 			return false;
 
 		if (attribute == "unroll")
@@ -404,6 +434,21 @@ bool reshadefx::parser::parse_statement(bool scoped)
 	if (_codegen->is_in_function())
 	{
 		const location statement_location = _token_next.location;
+
+		// sopt: HLSL clip(x); discards the pixel where a component of x is negative
+		if (sopt_hlsl && peek(tokenid::identifier) && _token_next.literal_as_string == "clip" && !find_symbol("clip").id)
+		{
+			backup();
+			consume();
+			std::vector<std::string> args;
+			if (peek('('))
+			{
+				if (!sopt_argument_texts(')', args) || args.size() != 1 || !expect(';'))
+					return false;
+				return sopt_parse_text("if (any((" + args[0] + ") < 0)) discard;", statement_location, nullptr, true);
+			}
+			restore();
+		}
 
 		if (accept(tokenid::if_))
 		{
@@ -904,7 +949,13 @@ bool reshadefx::parser::parse_statement(bool scoped)
 					return false;
 				}
 
-				// Cannot return to void
+				// Cannot return to void (sopt: HLSL allows return f(); of a void f in a void function; sopt's stand-ins of
+				// void methods such as GetDimensions have a value, so any value is dropped here)
+				if (sopt_hlsl && return_type.is_void())
+				{
+					_codegen->leave_block_and_return();
+					return expect(';');
+				}
 				if (return_type.is_void())
 				{
 					error(statement_location, 3079, "void functions cannot return a value");
@@ -957,6 +1008,27 @@ bool reshadefx::parser::parse_statement(bool scoped)
 
 			return expect(';');
 		}
+	}
+
+	// sopt: a struct declared in a function (WickedEngine's draw_line), maybe with variables (struct S { ... } s;)
+	if (sopt_hlsl && _codegen->is_in_function() && accept(tokenid::struct_))
+	{
+		const std::string name = peek(tokenid::identifier) ? _token_next.literal_as_string : std::string();
+		if (!parse_struct())
+			return false;
+		if (accept(';'))
+			return true;
+		const scoped_symbol s = find_symbol(name);
+		if (name.empty() || s.op != symbol_type::structure)
+			return error(_token_next.location, 3000, "sopt: a variable of an unnamed struct"), false;
+		type t = {};
+		t.base = type::t_struct;
+		t.struct_definition = s.id;
+		do
+			if (!expect(tokenid::identifier) || !parse_variable(t, _token.literal_as_string))
+				return false;
+		while (accept(','));
+		return expect(';');
 	}
 
 	// Handle variable declarations
@@ -1060,6 +1132,9 @@ bool reshadefx::parser::parse_type(type &type)
 	if (type.has(type::q_centroid) && !type.has(type::q_noperspective))
 		type.qualifiers |= type::q_linear;
 
+	if (sopt_hlsl && accept(tokenid::const_)) // uint const x
+		type.qualifiers |= type::q_const;
+
 	return true;
 }
 bool reshadefx::parser::parse_array_length(type &type)
@@ -1067,6 +1142,17 @@ bool reshadefx::parser::parse_array_length(type &type)
 	// sopt: a GLSL array type (int[4] x) has its length already, after the type
 	if (sopt_glsl && type.array_length != 0 && !peek('['))
 		return true;
+	// sopt: an HLSL array typedef (typedef float4 Mat44[4]; Mat44 m;) has its length already
+	if (sopt_hlsl && type.array_length != 0)
+	{
+		_sopt_decl_dims.clear();
+		if (peek('['))
+		{
+			error(_token_next.location, 3000, "sopt: an array of an array typedef");
+			return false;
+		}
+		return true;
+	}
 	// Reset array length to zero before checking if one exists
 	type.array_length = 0;
 	_sopt_decl_dims.clear();
@@ -1209,6 +1295,8 @@ bool reshadefx::parser::parse_struct()
 
 	while (!peek('}')) // Empty structures are possible
 	{
+		if (sopt_hlsl && accept(';')) // after a method's body
+			continue;
 		// sopt: HLSL 2021 members that are not data (static constants, functions, nested structs)
 		if (sopt_hlsl)
 		{
@@ -1303,8 +1391,21 @@ bool reshadefx::parser::parse_struct()
 				error(member.location, 3072, '\'' + member.name + "': array dimensions of struct members must be explicit");
 			}
 
+			// sopt: an HLSL 2021 bitfield (uint index : 24;) reads as the whole uint; const, so that a shader writing
+			// one is refused (its truncation to the width is not modelled)
+			bool bitfield = false;
+			if (sopt_hlsl && peek(':') && member.type.is_integral() && member.type.is_scalar())
+			{
+				backup();
+				consume();
+				bitfield = accept(tokenid::int_literal) || accept(tokenid::uint_literal);
+				if (bitfield)
+					member.type.qualifiers |= type::q_const;
+				else
+					restore();
+			}
 			// Structure members may have semantics to use them as input/output types
-			if (accept(':'))
+			if (!bitfield && accept(':'))
 			{
 				if (!expect(tokenid::identifier))
 				{
@@ -1409,6 +1510,11 @@ bool reshadefx::parser::sopt_struct_member(const std::string &struct_name, bool 
 	size_t q = start;
 	while (q < src.size() && std::strchr(";=[{(", src[q]) == nullptr)
 		++q;
+	// operator[] (WickedEngine's LinearDepthTextureEmulator): the method __sopt_op_index, which obj[i] calls
+	const size_t op_index = q + 1 < src.size() && src[q] == '[' && src[q + 1] == ']' && q >= start + 8 &&
+		src.compare(q - 8, 8, "operator") == 0 ? q - 8 : std::string::npos;
+	if (op_index != std::string::npos)
+		q = std::min(src.find('(', q), src.size());
 	const bool is_static = src.compare(start, 6, "static") == 0 && start + 6 < src.size() && !ident(src[start + 6]);
 	if (q >= src.size() || src[q] != '(')
 	{
@@ -1429,16 +1535,19 @@ bool reshadefx::parser::sopt_struct_member(const std::string &struct_name, bool 
 			break;
 	}
 	size_t body = close + 1;
-	while (body < src.size() && std::isspace(static_cast<unsigned char>(src[body])))
-		++body;
+	// whitespace and #line directives (an #ifdef __cplusplus const #endif between ')' and '{')
+	while (body < src.size() && (std::isspace(static_cast<unsigned char>(src[body])) || src[body] == '#'))
+		body = src[body] == '#' ? src.find('\n', body) : body + 1;
 	size_t name_end = q;
 	while (name_end > start && std::isspace(static_cast<unsigned char>(src[name_end - 1])))
 		--name_end;
 	size_t name_begin = name_end;
 	while (name_begin > start && ident(src[name_begin - 1]))
 		--name_begin;
+	if (op_index != std::string::npos)
+		name_begin = op_index;
 	if (!is_static)
-		_sopt_methods[qualified].insert(src.substr(name_begin, name_end - name_begin));
+		_sopt_methods[qualified].insert(op_index != std::string::npos ? "__sopt_op_index" : src.substr(name_begin, name_end - name_begin));
 
 	size_t end = body;
 	const bool prototype = body >= src.size() || src[body] != '{';
@@ -1468,6 +1577,8 @@ bool reshadefx::parser::sopt_struct_member(const std::string &struct_name, bool 
 		const bool none = params.find_first_not_of(" \t\r\n") == std::string::npos || params == "void";
 		text.insert(q - start + 1, "\x02 " + qualified + " __sopt_this" + (none ? "" : ", "));
 		text.insert(name_begin - start, "\x01");
+		if (op_index != std::string::npos)
+			text.replace(name_begin - start + 1, text.find('(', name_begin - start) - (name_begin - start + 1), "__sopt_op_index");
 	}
 	_sopt_deferred.push_back({ qualified + "::", std::move(text), is_static ? std::string() : qualified, loc });
 	return true;
@@ -1694,9 +1805,43 @@ bool reshadefx::parser::sopt_run_deferred()
 {
 	std::vector<sopt_deferred> items = std::move(_sopt_deferred);
 	_sopt_deferred.clear();
+	// A method may call one of its struct defined further down (WickedEngine's Surface::create): each item after
+	// those of its scope it calls (no recursion in HLSL, so an order exists; a cycle keeps the written order)
+	const auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+	std::vector<std::string> names(items.size());
+	for (size_t i = 0; i < items.size(); ++i)
+		if (const size_t m = items[i].text.find('\x01'); m != std::string::npos)
+			names[i] = items[i].text.substr(m + 1, items[i].text.find('(', m) - m - 1);
+	const auto calls = [&](size_t i, size_t j) {
+		const std::string &t = items[i].text, &n = names[j];
+		if (i == j || n.empty() || items[i].scope != items[j].scope)
+			return false;
+		for (size_t p = t.find(n); p != std::string::npos; p = t.find(n, p + 1))
+		{
+			size_t e = p + n.size();
+			while (e < t.size() && std::isspace(static_cast<unsigned char>(t[e])))
+				++e;
+			if ((p == 0 || (!ident(t[p - 1]) && t[p - 1] != '\x01' && t[p - 1] != '.')) && e < t.size() && t[e] == '(') // not obj.f(
+				return true;
+		}
+		return false;
+	};
+	std::vector<int> state(items.size(), 0); // 0 new, 1 in progress, 2 done
+	std::vector<size_t> order;
+	const std::function<void(size_t)> visit = [&](size_t i) {
+		state[i] = 1;
+		for (size_t j = 0; j < items.size(); ++j)
+			if (state[j] == 0 && calls(i, j))
+				visit(j);
+		state[i] = 2;
+		order.push_back(i);
+	};
+	for (size_t i = 0; i < items.size(); ++i)
+		if (state[i] == 0)
+			visit(i);
 	bool ok = true;
-	for (const sopt_deferred &d : items)
-		ok = sopt_enter_scope_text(d.scope, d.text, d.loc, d.this_struct) && ok;
+	for (const size_t i : order)
+		ok = sopt_enter_scope_text(items[i].scope, items[i].text, items[i].loc, items[i].this_struct) && ok;
 	return ok;
 }
 
@@ -1940,6 +2085,7 @@ bool reshadefx::parser::parse_function(type type, std::string name, shader_type 
 		if (accept('='))
 		{
 			expression default_value_exp;
+			const size_t default_begin = _token_next.offset;
 			if (!parse_expression_multary(default_value_exp))
 			{
 				parse_success = false;
@@ -1950,7 +2096,9 @@ bool reshadefx::parser::parse_function(type type, std::string name, shader_type 
 
 			default_value_exp.add_cast_operation(param.type);
 
-			if (!default_value_exp.is_constant)
+			if (!default_value_exp.is_constant && sopt_hlsl)
+				param.sopt_default_text = _lexer->input_string().substr(default_begin, _token_next.offset - default_begin);
+			else if (!default_value_exp.is_constant)
 			{
 				parse_success = false;
 				error(default_value_exp.location, 3011, '\'' + param.name + "': value must be a literal expression");
@@ -2302,7 +2450,10 @@ bool reshadefx::parser::parse_variable(type type, std::string name, bool global)
 			const size_t sopt_begin = _token_next.offset;
 			const location sopt_location = _token_next.location;
 
-			if (!parse_expression_assignment(initializer))
+			_sopt_list_target = type; // see the brace list in parse_expression_unary
+			const bool parsed = parse_expression_assignment(initializer);
+			_sopt_list_target = {};
+			if (!parsed)
 				return false;
 
 			if (type.has(type::q_groupshared))
@@ -2340,6 +2491,7 @@ bool reshadefx::parser::parse_variable(type type, std::string name, bool global)
 			// float4x4 m = 0.0;
 			if (!sopt_glsl && !sopt_fill(initializer, type))
 				return false;
+			sopt_truncate_matrix(initializer, type, initializer.location);
 
 			// Check type compatibility
 			if ((!type.is_unbounded_array() && initializer.type.array_length != type.array_length) || !type::rank(initializer.type, type))
@@ -2368,7 +2520,8 @@ bool reshadefx::parser::parse_variable(type type, std::string name, bool global)
 		}
 		else if (type.is_numeric() || type.is_struct()) // Numeric variables without an initializer need special handling
 		{
-			if (type.has(type::q_const)) // Constants have to have an initial value
+			// sopt: HLSL zero-initializes a static const without one (WickedEngine's static const Emulator e;)
+			if (type.has(type::q_const) && !(sopt_hlsl && global && type.has(type::q_static)))
 			{
 				error(variable_location, 3012, '\'' + name + "': missing initial value");
 				return false;
@@ -3468,13 +3621,14 @@ void reshadefx::codegen::optimize_bindings()
 
 // sopt: parses text as top-level declarations (exp == nullptr) or as one expression, with its own lexer
 // starting at loc, so errors point at the construct the text was made from.
-bool reshadefx::parser::sopt_parse_text(const std::string &text, const location &loc, expression *exp)
+bool reshadefx::parser::sopt_parse_text(const std::string &text, const location &loc, expression *exp, bool statements)
 {
 	lexer *const outer = _lexer;
 	const token saved_token = _token, saved_next = _token_next, saved_backup = _token_backup;
 	_lexer = new lexer(text, true, true, true, false, false, true, loc);
 	_lexer->sopt_glsl = sopt_glsl;
 	_lexer->sopt_hlsl = sopt_hlsl;
+	_lexer->sopt_hlsl_half = sopt_hlsl_half;
 	consume();
 	bool success = true;
 	if (exp != nullptr)
@@ -3486,7 +3640,7 @@ bool reshadefx::parser::sopt_parse_text(const std::string &text, const location 
 		while (success && !peek(tokenid::end_of_file))
 		{
 			bool current_success = true;
-			success = parse_top(current_success) && current_success;
+			success = statements ? parse_statement(true) : parse_top(current_success) && current_success;
 		}
 	}
 	delete _lexer;
@@ -3520,6 +3674,9 @@ bool reshadefx::parser::sopt_skip_parens()
 bool reshadefx::parser::sopt_hlsl_declaration(bool &handled, bool &parse_success)
 {
 	handled = false;
+	// globallycoherent RWTexture2D<T> Name; (a UAV's cache coherence: nothing to sopt)
+	while (peek(tokenid::reserved) && _token_next.literal_as_string == "globallycoherent")
+		consume();
 	const std::string word = _token_next.literal_as_string;
 	if (!peek(tokenid::identifier) && !peek(tokenid::reserved))
 		return true;
@@ -3539,16 +3696,22 @@ bool reshadefx::parser::sopt_hlsl_declaration(bool &handled, bool &parse_success
 			return parse_success = false, true;
 		const std::string name = _token.literal_as_string;
 		const location name_location = _token.location;
+		std::string length; // Name[N]: an array member
 		if (peek('['))
 		{
-			error(_token_next.location, 3000, "sopt: arrays of constant buffers are not supported");
-			return parse_success = false, true;
+			std::vector<std::string> size;
+			if (!sopt_argument_texts(']', size) || size.size() != 1)
+			{
+				error(name_location, 3000, "sopt: a constant buffer array without a size");
+				return parse_success = false, true;
+			}
+			length = '[' + size[0] + ']';
 		}
 		if (accept(':') && !((accept(tokenid::identifier) || expect(tokenid::reserved)) && sopt_skip_parens()))
 			return parse_success = false, true;
 		if (!expect(';'))
 			return parse_success = false, true;
-		parse_success = sopt_parse_text("cbuffer __sopt_cb_" + name + " { " + element + ' ' + name + "; };", name_location, nullptr);
+		parse_success = sopt_parse_text("cbuffer __sopt_cb_" + name + " { " + element + ' ' + name + length + "; };", name_location, nullptr);
 		return true;
 	}
 
@@ -3732,8 +3895,11 @@ std::string reshadefx::parser::sopt_resource_text(const sopt_resource &res)
 		return "texture" + d + "D __sopt_rwtex" + std::to_string(res.rows) + '_' + name + " { Format = " + format +
 			"; }; storage" + d + "D<" + type + "> " + name + " { Texture = __sopt_rwtex" + std::to_string(res.rows) + '_' +
 			name + "; };";
-	return "texture" + d + "D " + name + " { Format = " + format + "; }; sampler" + d + "D<" + type +
+	std::string text = "texture" + d + "D " + name + " { Format = " + format + "; }; sampler" + d + "D<" + type +
 		"> __sopt_smp_" + name + " { Texture = " + name + "; };";
+	if (res.base == 'f' && res.rows == 1 && res.dimension == 2) // Gather reads four texels of a float texture too
+		text += " sampler2D __sopt_smp4_" + name + " { Texture = " + name + "; };";
+	return text;
 }
 
 // sopt: declares the stand-ins of resource res.
@@ -3770,11 +3936,14 @@ uint32_t reshadefx::parser::sopt_handle_shape(sopt_resource res, const location 
 		std::to_string(res.rows);
 	if (res.base == 0)
 		key += res.element;
+	for (const char *const h : { "half", "min16", "min10" }) // Texture2D<half4> and Texture2D are overloads
+		if (res.element.rfind(h, 0) == 0)
+			key += 'h';
 	if (const auto it = _sopt_shape_keys.find(key); it != _sopt_shape_keys.end())
 		return it->second;
 	res.name = "__sopt_handle" + std::to_string(_sopt_shapes.size());
 	res.array_dims = 0;
-	if (res.kind != 's' && !sopt_declare_standins(res, loc))
+	if (res.kind != 's' && res.kind != 'o' && res.kind != 'q' && !sopt_declare_standins(res, loc))
 		return 0;
 	_sopt_shapes.push_back(res);
 	return _sopt_shape_keys[key] = static_cast<uint32_t>(_sopt_shapes.size());
@@ -3929,6 +4098,16 @@ bool reshadefx::parser::sopt_hlsl_resource_access(const sopt_resource &res, cons
 			coord + "))" + widened;
 	};
 
+	// value (parenthesized) widened to four components, a scalar too (its type is parsed only from text without calls or
+	// assignments, which would be recorded twice)
+	const auto widen = [&](const std::string &value, size_t components) {
+		if (components != 1 && value.find('(', 1) == std::string::npos && value.find('=') == std::string::npos &&
+			value.find("++") == std::string::npos && value.find("--") == std::string::npos)
+			if (expression probe; sopt_parse_text(value, loc, &probe) && probe.type.is_scalar())
+				components = 1;
+		return value + (components == 1 ? ".xxxx" : components == 2 ? ".xyyy" : components == 3 ? ".xyzz" : "");
+	};
+
 	for (unsigned int i = 0; i < res.array_dims; ++i)
 	{
 		std::vector<std::string> element;
@@ -3966,11 +4145,26 @@ bool reshadefx::parser::sopt_hlsl_resource_access(const sopt_resource &res, cons
 				op.pop_back(); // "+=" -> "+"
 			std::string value = '(' + sopt_expression_text() + ')';
 			if (!op.empty())
-				value = '(' + read(index[0]) + ") " + op + ' ' + value;
+				value = "((" + read(index[0]) + ") " + op + ' ' + value + ')';
 			if (res.rows == 2 || res.rows == 3)
 				// float2 / float3 elements: the storage is 4-wide, the value widened by a swizzle (sopt's codegen
 				// records the value without it as the stored one)
-				value = '(' + value + (res.rows == 2 ? ").xyyy" : ").xyzz");
+				value = widen(value, res.rows);
+			text = "tex" + d + "Dstore(" + res.name + ", " + icoord + "((" + index[0] + ')' + coord + "), " + value + ')';
+		}
+		else if (std::cmatch part; res.kind == 'u' && std::regex_search(_lexer->input_string().c_str() + _token_next.offset, part,
+			std::regex(R"(^\.\s*([xyzwrgba]{1,4})\s*([-+*/%&|^]|<<|>>)?=(?!=))")))
+		{
+			// Name[index].xy = value (or op=): stored as a whole element (the other components do not matter here)
+			const std::string swizzle = part[1], op = part[2];
+			consume(); // .
+			consume(); // xy
+			consume(); // =
+			std::string value = '(' + sopt_expression_text() + ')';
+			if (!op.empty())
+				value = "((" + read(index[0]) + ")." + swizzle + ' ' + op + ' ' + value + ')';
+			if (res.rows > 1)
+				value = widen(value, swizzle.size());
 			text = "tex" + d + "Dstore(" + res.name + ", " + icoord + "((" + index[0] + ')' + coord + "), " + value + ')';
 		}
 		else
@@ -4060,7 +4254,8 @@ bool reshadefx::parser::sopt_hlsl_resource_access(const sopt_resource &res, cons
 		text = read(args.empty() ? "0" : args[0]);
 	else if (res.dimension == 2 && (method == "Gather" || method == "GatherRed" || method == "GatherGreen" ||
 		method == "GatherBlue" || method == "GatherAlpha"))
-		text = std::string("tex2Dgather") + (method == "Gather" ? 'R' : method[6]) + '(' + sampler + ", " + arg(args, 1) + ".xy)";
+		text = std::string("tex2Dgather") + (method == "Gather" ? 'R' : method[6]) + '(' +
+			(res.base == 'f' && res.rows == 1 ? "__sopt_smp4_" + res.name : sampler) + ", " + arg(args, 1) + ".xy)";
 
 	if (text.empty())
 	{
@@ -4082,24 +4277,47 @@ bool reshadefx::parser::sopt_hlsl_interlocked(const std::string &name, const std
 		error(loc, 3000, "sopt: too few arguments to '" + name + '\'');
 		return false;
 	}
-	// dest = Name[index] of a storage: the storage overload atomicOp(storage, coord, ...)
+	// dest = Name[index] of a storage (Name[i][index] of an array of them, or a local / parameter holding one): the
+	// storage overload atomicOp(storage, coord, ...)
 	std::string dest = '(' + args[0] + ')';
 	std::string raw;
 	const std::string &a0 = args[0];
-	const size_t open = a0.find('['), first = a0.find_first_not_of(" \t\r\n");
-	if (open != std::string::npos && first != std::string::npos && a0.find_last_not_of(" \t\r\n") == a0.rfind(']'))
+	const size_t first = a0.find_first_not_of(" \t\r\n"), last = a0.find_last_not_of(" \t\r\n");
+	size_t open = std::string::npos;
+	if (last != std::string::npos && a0[last] == ']')
+		for (size_t k = last, depth = 0; k-- > first;)
+		{
+			if (a0[k] == ']')
+				++depth;
+			else if (a0[k] == '[' && depth-- == 0)
+			{
+				open = k;
+				break;
+			}
+		}
+	if (open != std::string::npos && open > first)
 	{
 		std::string base = a0.substr(first, open - first);
 		while (!base.empty() && (base.back() == ' ' || base.back() == '\t'))
 			base.pop_back();
+		const std::string name = base.substr(0, base.find('[')); // the array's elements share one stand-in
+		const sopt_resource *res = nullptr;
 		for (const auto &r : _sopt_resources)
-			if (r.kind == 'u' && r.name == base)
-			{
-				const std::string coord = r.dimension == 1 ? ".x" : r.dimension == 2 ? ".xy" : ".xyz";
-				const std::string icoord = r.dimension == 1 ? "int" : "int" + std::to_string(r.dimension);
-				raw = r.name;
-				dest = r.name + ", " + icoord + "((" + a0.substr(open + 1, a0.rfind(']') - open - 1) + ')' + coord + ')';
-			}
+			if (r.kind == 'u' && r.name == name)
+				res = &r;
+		if (res == nullptr && name == base)
+			if (const auto sym = find_symbol(name); sym.op == symbol_type::variable &&
+				sym.type.base == type::t_uint && !sym.type.is_array() && sym.type.struct_definition != 0 &&
+				sym.type.struct_definition <= _sopt_shapes.size() && _sopt_shapes[sym.type.struct_definition - 1].kind == 'u')
+				res = &_sopt_shapes[sym.type.struct_definition - 1];
+		if (res != nullptr)
+		{
+			const sopt_resource &r = *res;
+			const std::string coord = r.dimension == 1 ? ".x" : r.dimension == 2 ? ".xy" : ".xyz";
+			const std::string icoord = r.dimension == 1 ? "int" : "int" + std::to_string(r.dimension);
+			raw = r.name;
+			dest = r.name + ", " + icoord + "((" + a0.substr(open + 1, last - open - 1) + ')' + coord + ')';
+		}
 	}
 	std::string text = fx + '(' + dest;
 	for (size_t i = 1; i < inputs; ++i)
@@ -4119,7 +4337,72 @@ static const std::pair<const char *, const char *> sopt_barriers[] = {
 // sopt: HLSL intrinsics ReShade FX lacks (owner, 2026-10-10; tools/reshade/INTRINSICS.md): fmod is FX's float %,
 // isfinite a compare against the largest float (false for inf and NaN). HLSL 2021's select(c, a, b) is c ? a : b
 // per component (the conditional operator on vectors, 2026-12-12).
-static const char *const sopt_hlsl_extras[] = { "fmod", "isfinite", "select" };
+static const char *const sopt_hlsl_extras[] = { "fmod", "isfinite", "select", "and", "or" };
+
+// sopt: SM 6 wave and quad intrinsics and their result: 'T' the first argument's type, 'B' bool of its shape, 'b' bool,
+// 'u' uint, '4' uint4. Each call reads as a texture fetch of a stand-in, so the region extraction takes the call (its
+// text, arguments included) as an input, as it does texture reads (src/fx/frontend.cpp fetchOpen).
+static const std::pair<const char *, char> sopt_wave_ops[] = {
+	{ "WaveActiveSum", 'T' }, { "WaveActiveProduct", 'T' }, { "WaveActiveMin", 'T' }, { "WaveActiveMax", 'T' },
+	{ "WaveActiveBitAnd", 'T' }, { "WaveActiveBitOr", 'T' }, { "WaveActiveBitXor", 'T' }, { "WavePrefixSum", 'T' },
+	{ "WavePrefixProduct", 'T' }, { "WaveReadLaneAt", 'T' }, { "WaveReadLaneFirst", 'T' }, { "QuadReadAcrossX", 'T' },
+	{ "QuadReadAcrossY", 'T' }, { "QuadReadAcrossDiagonal", 'T' }, { "QuadReadLaneAt", 'T' },
+	{ "WaveMultiPrefixSum", 'T' }, { "WaveMultiPrefixProduct", 'T' }, { "WaveMultiPrefixBitAnd", 'T' },
+	{ "WaveMultiPrefixBitOr", 'T' }, { "WaveMultiPrefixBitXor", 'T' }, { "WaveActiveAllEqual", 'B' },
+	{ "WaveIsFirstLane", 'b' }, { "WaveActiveAnyTrue", 'b' }, { "WaveActiveAllTrue", 'b' }, { "QuadAny", 'b' },
+	{ "QuadAll", 'b' }, { "WaveGetLaneIndex", 'u' }, { "WaveGetLaneCount", 'u' }, { "WaveActiveCountBits", 'u' },
+	{ "WavePrefixCountBits", 'u' }, { "WaveMultiPrefixCountBits", 'u' }, { "WaveActiveBallot", '4' }, { "WaveMatch", '4' },
+	// Ray tracing system values ('v' uint3, 'f' float, '3' float3) and ReportHit (bool): inputs the same way
+	{ "DispatchRaysIndex", 'v' }, { "DispatchRaysDimensions", 'v' }, { "WorldRayOrigin", '3' }, { "WorldRayDirection", '3' },
+	{ "ObjectRayOrigin", '3' }, { "ObjectRayDirection", '3' }, { "RayTMin", 'f' }, { "RayTCurrent", 'f' },
+	{ "InstanceIndex", 'u' }, { "InstanceID", 'u' }, { "PrimitiveIndex", 'u' }, { "GeometryIndex", 'u' }, { "HitKind", 'u' },
+	{ "RayFlags", 'u' }, { "InstanceContributionToHitGroupIndex", 'u' }, { "ReportHit", 'b' },
+	// RayQuery's methods ('2' float2); with the "RayQuery." no call in a shader has this name, so none becomes an input
+	{ "RayQuery.Proceed", 'b' }, { "RayQuery.CommittedStatus", 'u' }, { "RayQuery.CandidateType", 'u' }, { "RayQuery.RayFlags", 'u' },
+	{ "RayQuery.RayTMin", 'f' }, { "RayQuery.WorldRayOrigin", '3' }, { "RayQuery.WorldRayDirection", '3' },
+	{ "RayQuery.CommittedRayT", 'f' }, { "RayQuery.CandidateTriangleRayT", 'f' },
+	{ "RayQuery.CommittedTriangleBarycentrics", '2' }, { "RayQuery.CandidateTriangleBarycentrics", '2' },
+	{ "RayQuery.CommittedTriangleFrontFace", 'b' }, { "RayQuery.CandidateTriangleFrontFace", 'b' },
+	{ "RayQuery.CandidateProceduralPrimitiveNonOpaque", 'b' },
+	{ "RayQuery.CommittedObjectRayOrigin", '3' }, { "RayQuery.CandidateObjectRayOrigin", '3' },
+	{ "RayQuery.CommittedObjectRayDirection", '3' }, { "RayQuery.CandidateObjectRayDirection", '3' },
+	{ "RayQuery.CommittedInstanceIndex", 'u' }, { "RayQuery.CandidateInstanceIndex", 'u' },
+	{ "RayQuery.CommittedInstanceID", 'u' }, { "RayQuery.CandidateInstanceID", 'u' },
+	{ "RayQuery.CommittedGeometryIndex", 'u' }, { "RayQuery.CandidateGeometryIndex", 'u' },
+	{ "RayQuery.CommittedPrimitiveIndex", 'u' }, { "RayQuery.CandidatePrimitiveIndex", 'u' },
+	{ "RayQuery.CommittedInstanceContributionToHitGroupIndex", 'u' }, { "RayQuery.CandidateInstanceContributionToHitGroupIndex", 'u' } };
+
+// sopt: the ray tracing enumerators (DXR 1.1 specification).
+bool reshadefx::parser::sopt_ray_constant(const std::string &name, uint32_t &value)
+{
+	static const std::unordered_map<std::string, uint32_t> constants = {
+		{ "RAY_FLAG_NONE", 0x0 }, { "RAY_FLAG_FORCE_OPAQUE", 0x1 }, { "RAY_FLAG_FORCE_NON_OPAQUE", 0x2 },
+		{ "RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH", 0x4 }, { "RAY_FLAG_SKIP_CLOSEST_HIT_SHADER", 0x8 },
+		{ "RAY_FLAG_CULL_BACK_FACING_TRIANGLES", 0x10 }, { "RAY_FLAG_CULL_FRONT_FACING_TRIANGLES", 0x20 },
+		{ "RAY_FLAG_CULL_OPAQUE", 0x40 }, { "RAY_FLAG_CULL_NON_OPAQUE", 0x80 }, { "RAY_FLAG_SKIP_TRIANGLES", 0x100 },
+		{ "RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES", 0x200 }, { "COMMITTED_NOTHING", 0 }, { "COMMITTED_TRIANGLE_HIT", 1 },
+		{ "COMMITTED_PROCEDURAL_PRIMITIVE_HIT", 2 }, { "CANDIDATE_NON_OPAQUE_TRIANGLE", 0 },
+		{ "CANDIDATE_PROCEDURAL_PRIMITIVE", 1 }, { "HIT_KIND_TRIANGLE_FRONT_FACE", 0xFE }, { "HIT_KIND_TRIANGLE_BACK_FACE", 0xFF } };
+	const auto it = constants.find(name);
+	if (it == constants.end())
+		return false;
+	value = it->second;
+	return true;
+}
+
+// sopt: calls of other stages that do not compute anything sopt reads: nothing (mesh outputs, ending a hit search).
+// TraceRay / CallShader change their last argument (the payload): it becomes a value sopt does not follow.
+static const char *const sopt_stage_calls[] = { "DispatchMesh", "SetMeshOutputCounts", "AcceptHitAndEndSearch",
+	"IgnoreHit", "TraceRay", "CallShader", "RayQuery.TraceRayInline", "RayQuery.Abort",
+	"RayQuery.CommitNonOpaqueTriangleHit", "RayQuery.CommitProceduralPrimitiveHit" };
+
+const char *sopt_wave_op_name(const std::string &name)
+{
+	for (const auto &w : sopt_wave_ops)
+		if (name == w.first)
+			return w.first;
+	return nullptr;
+}
 
 bool reshadefx::parser::sopt_hlsl_intrinsic_name(const std::string &name)
 {
@@ -4129,7 +4412,10 @@ bool reshadefx::parser::sopt_hlsl_intrinsic_name(const std::string &name)
 	for (const char *const e : sopt_hlsl_extras)
 		if (name == e)
 			return true;
-	return name.rfind("Interlocked", 0) == 0;
+	for (const char *const c : sopt_stage_calls)
+		if (name == c)
+			return true;
+	return name.rfind("Interlocked", 0) == 0 || sopt_wave_op_name(name) != nullptr;
 }
 
 // The '(' is next.
@@ -4145,8 +4431,114 @@ bool reshadefx::parser::sopt_hlsl_intrinsic(const std::string &name, const locat
 		return sopt_parse_text("((" + args[0] + ") % (" + args[1] + "))", loc, &exp);
 	if (name == "isfinite" && args.size() == 1)
 		return sopt_parse_text("(abs(" + args[0] + ") <= 3.402823466e+38)", loc, &exp);
+	if ((name == "and" || name == "or") && args.size() == 2) // HLSL 2021: && / || per component
+		return sopt_parse_text("((" + args[0] + (name == "and" ? ") && (" : ") || (") + args[1] + "))", loc, &exp);
 	if (name == "select" && args.size() == 3)
 		return sopt_parse_text("((" + args[0] + ") ? (" + args[1] + ") : (" + args[2] + "))", loc, &exp);
+	// The stand-in read of an unknown value of scalar / vector type t (declared on first use)
+	const auto standin = [&](const type &t, std::string &text) {
+		if (!_sopt_wave_declared)
+		{
+			_sopt_wave_declared = true;
+			std::string decl;
+			for (const std::string f : { "f float R32F", "i int R32I", "u uint R32U" })
+			{
+				const std::string n = "__sopt_wave_" + f.substr(0, 1), scalar = f.substr(2, f.find(' ', 2) - 2);
+				const std::string f1 = f.substr(f.rfind(' ') + 1), f4 = "RGBA" + f1.substr(1);
+				decl += "texture2D " + n + "t1 { Format = " + f1 + "; }; sampler2D<" + scalar + "> " + n + "1 { Texture = " + n + "t1; }; " +
+					"texture2D " + n + "t4 { Format = " + f4 + "; }; sampler2D<" + scalar + "4> " + n + "4 { Texture = " + n + "t4; }; ";
+			}
+			if (!sopt_parse_global(decl, loc))
+				return false;
+		}
+		const char *const swz[] = { "", "", ".xy", ".xyz", "" };
+		const char sampler = t.is_floating_point() ? 'f' : t.base == type::t_int || t.base == type::t_min16int ? 'i' : 'u';
+		text = std::string("tex2Dfetch(__sopt_wave_") + sampler + (t.rows == 1 ? '1' : '4') + ", int2(0, 0))" + swz[t.rows];
+		if (t.is_boolean())
+			text = '(' + text + " != 0)";
+		if (t.base == type::t_min16float || t.base == type::t_min16int || t.base == type::t_min16uint)
+			text = t.description() + '(' + text + ')';
+		return true;
+	};
+	for (const char *const c : sopt_stage_calls)
+		if (name == c)
+		{
+			if ((name != "TraceRay" && name != "CallShader") || args.empty())
+				return sopt_parse_text("0", loc, &exp);
+			// The payload: every scalar, vector and matrix row of it written with an unknown value in a loop, so
+			// sopt reads it as an input of unknown range afterwards.
+			expression payload;
+			if (!sopt_parse_text(args.back(), loc, &payload))
+				return false;
+			std::string body;
+			const std::function<bool(const type &, const std::string &)> fill = [&](const type &t, const std::string &at) {
+				if (t.is_array())
+				{
+					type e = t;
+					e.array_length = 0;
+					for (unsigned int k = 0; k < t.array_length; ++k)
+						if (!fill(e, at + '[' + std::to_string(k) + ']'))
+							return false;
+					return t.array_length > 0 && t.array_length <= 64;
+				}
+				if (t.is_struct())
+				{
+					for (const member_type &m : _codegen->get_struct(t.struct_definition).member_list)
+						if (!fill(m.type, at + '.' + m.name))
+							return false;
+					return true;
+				}
+				if (t.is_matrix())
+				{
+					for (unsigned int r = 0; r < t.rows; ++r)
+						if (!fill({ t.base, t.cols, 1 }, at + '[' + std::to_string(r) + ']'))
+							return false;
+					return true;
+				}
+				std::string value;
+				if (!t.is_numeric() || !standin(t, value))
+					return false;
+				body += at + " = " + value + "; ";
+				return true;
+			};
+			if (!fill(payload.type, '(' + args.back() + ')'))
+			{
+				error(loc, 3000, "sopt: a payload sopt cannot follow");
+				return false;
+			}
+			if (!sopt_parse_text("{ [loop] for (int __sopt_i = 0; __sopt_i < 2; ++__sopt_i) { " + body + "} }", loc, nullptr, true))
+				return false;
+			return sopt_parse_text("0", loc, &exp);
+		}
+	for (const auto &w : sopt_wave_ops)
+		if (name == w.first)
+		{
+			type t = { type::t_uint, 1, 1 };
+			if (w.second == 'v')
+				t.rows = 3;
+			else if (w.second == 'f' || w.second == '3' || w.second == '2')
+				t = { type::t_float, w.second == 'f' ? 1u : w.second == '2' ? 2u : 3u, 1 };
+			if (w.second == 'T' || w.second == 'B')
+			{
+				expression arg; // parsed for its type only (the value is not used)
+				if (args.empty() || !sopt_parse_text(args[0], loc, &arg))
+					return false;
+				t = arg.type;
+				if (w.second == 'B')
+					t.base = type::t_bool;
+			}
+			else if (w.second == 'b')
+				t.base = type::t_bool;
+			else if (w.second == '4')
+				t.rows = 4;
+			if (!t.is_scalar() && !t.is_vector())
+			{
+				error(loc, 3000, "sopt: '" + name + "' of a matrix, array or struct");
+				return false;
+			}
+			std::string text;
+			return standin(t, text) && sopt_parse_text(text, loc, &exp);
+		}
 	return sopt_hlsl_interlocked(name, args, loc, exp);
 }
 

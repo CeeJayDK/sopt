@@ -58,6 +58,9 @@ namespace reshadefx
 	public:
 		symbol_table();
 
+		/// sopt: a variable may have the name of a struct of its scope and hides it (HLSL)
+		bool sopt_hide_structs = false;
+
 		/// <summary>
 		/// Enters a new scope as child of the current one.
 		/// </summary>

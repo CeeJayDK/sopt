@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-SweetOpt (sopt / sopt-fx): a superoptimizer for ReShade FX, plain HLSL (SM5 pixel, vertex and compute) and GLSL (fragment, vertex, compute) shaders.
+SweetOpt (sopt / sopt-fx): a superoptimizer for ReShade FX, plain HLSL (SM 5 / 6: pixel, vertex, compute; the other stages' math too) and GLSL (fragment, vertex, compute) shaders.
 It finds cheaper, verified alternatives to small pure arithmetic regions and writes them as user-selectable variants.
 Also in this repo: GPU Blueprint (OpBench, TexBench, ShaderInfo: GPU measurement tools for Windows), Test Host (ReShade
 on every API without a game), the web page (site/) and ReShade patches (tools/reshade). Design and milestones:
@@ -25,7 +25,7 @@ go there or in the topic's own doc; CLAUDE.md keeps only rules, commands, layout
 - Fewer instructions at equal measured speed are still better (less power; faster once the bottleneck moves).
 - When asking the owner to test or download something, repeat the links in that message (CI run / artifact links).
 - Versions: raise the last digit of `project(sopt VERSION ...)` in CMakeLists.txt for every build sent to the owner or
-  testers (now 0.11.2; 0.11.0 released 2026-11-30); the next test build is 0.11.3.
+  testers (now 0.11.3; 0.11.0 released 2026-11-30); the next test build is 0.11.4.
 - CHANGELOG.md: one `## <version>` section per release, add to the top section as things land (release.yml copies it).
   Changelog, release notes and README.md are for laymen (owner, 2026-10-10): plain English, short, what changes for the
   user, no option names or internals (those go in docs/notes/history.md, docs/technical.md).

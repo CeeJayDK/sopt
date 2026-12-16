@@ -15,8 +15,10 @@
 #include <string>
 #include <thread>
 #include <tuple>
+#include <utility>
 
 #include "cli/console.hpp"
+#include "cli/crash.hpp"
 #include "fx/blend.hpp"
 #include "fx/guard.hpp"
 #include "fx/frontend.hpp"
@@ -372,15 +374,20 @@ std::string dxcErrors(const std::string& dxc, const fx::Effect& ef, const fs::pa
   const char* nul = "/dev/null";
 #endif
   std::string errors;
+  bool library = false;  // the ray tracing entry points: one library, compiled once
   for (const auto& fn : ef.cg->functions) {
     const fx::Function* f = fn.get();
-    if (f->type == reshadefx::shader_type::unknown) continue;  // plain HLSL: the entry points the frontend found
-    const char* profile = f->type == reshadefx::shader_type::vertex  ? "vs_6_6"
-                          : f->type == reshadefx::shader_type::pixel ? "ps_6_6"
-                                                                     : "cs_6_6";
-    const std::string key = file.string() + "\n" + setting + "\n" + f->name;
+    using S = reshadefx::shader_type;
+    if (f->type == S::unknown) continue;  // plain HLSL: the entry points the frontend found
+    if (f->type == S::library && std::exchange(library, true)) continue;
+    const char* profile = f->type == S::vertex ? "vs_6_6" : f->type == S::pixel ? "ps_6_6"
+                        : f->type == S::geometry ? "gs_6_6" : f->type == S::hull ? "hs_6_6"
+                        : f->type == S::domain ? "ds_6_6" : f->type == S::mesh ? "ms_6_6"
+                        : f->type == S::amplification ? "as_6_6" : f->type == S::library ? "lib_6_6" : "cs_6_6";
+    const std::string entry = f->type == S::library ? std::string() : " -E " + f->name;
+    const std::string key = file.string() + "\n" + setting + "\n" + (f->type == S::library ? "lib" : f->name);
     auto run = [&](int flags, int& status) {
-      return runCommand(quote(dxc) + " -nologo -HV 2021 -T " + profile + " -E " + f->name + kFlags[flags] + args +
+      return runCommand(quote(dxc) + " -nologo -HV 2021 -T " + profile + entry + kFlags[flags] + args +
                             " -Fo " + nul + " " + quote(file.string()) + " 2>&1",
                         status);
     };
@@ -470,6 +477,7 @@ WrittenFiles writeAndCheck(std::vector<fx::RegionResult>& results, std::vector<f
         fs::copy_file(writtenFiles.count(out) ? out : fs::path(f), dir / rel, fs::copy_options::overwrite_existing, ec);
       }
       const fs::path e = dir / fx::outputName(original, roots);
+      const crash::Doing doing("checking the written " + effectsOut[i].written.string());
       // Also with each setting value that gave regions: their variants only compile then.
       std::vector<std::pair<std::string, std::string>> configs = {{"", ""}};
       if (const auto sc = settingConfigs.find(original); sc != settingConfigs.end())
@@ -700,6 +708,11 @@ int main(int argc, char** argv) {
     }
   }
   const auto t0 = std::chrono::steady_clock::now();
+  {
+    std::string command;
+    for (int i = 0; i < argc; ++i) command += (i ? " " : "") + std::string(argv[i]);
+    crash::install(outDir / "sopt-crash.txt", command);
+  }
 
   // User-supplied ranges for inputs without facts.
   fx::UserRanges userRanges;
@@ -752,6 +765,7 @@ int main(int argc, char** argv) {
     std::map<std::tuple<std::string, uint32_t, size_t>, size_t> seen;  // -> index in results
     std::set<size_t> differ;  // statements of a shared header that two effects read differently
     for (const auto& p : inputs) {
+      const crash::Doing doing("reading " + p.string());
       std::string err;
       const fx::LoadOptions load = loadFor(p);
       auto fx = fx::loadEffect(p, load, err);
@@ -1151,6 +1165,7 @@ int main(int argc, char** argv) {
   console::Progress searchBar(con, unique.size(), "searching");
   parallelFor(unique.size(), jobs, [&](size_t u) {
     const size_t i = unique[u];
+    const crash::Doing doing("searching " + results[i].region.file + ":" + std::to_string(results[i].region.line));
     const auto s0 = std::chrono::steady_clock::now();
     Options o1 = ropt2;
     o1.previous = previousCands[i];
@@ -1217,6 +1232,7 @@ int main(int argc, char** argv) {
   console::section(con, "Results");
   parallelFor(results.size(), jobs, [&](size_t i) {
     fx::RegionResult& rr = results[i];
+    const crash::Doing doing("checking the variants of " + rr.region.file + ":" + std::to_string(rr.region.line));
     const auto s0 = std::chrono::steady_clock::now();
     RunResult res = searched[firstOf[i]];
     if (firstOf[i] != i || rr.region.glsl)  // the same programs over this region's input names; GLSL syntax
@@ -1453,6 +1469,7 @@ int main(int argc, char** argv) {
     console::Progress measureBar(con, toMeasure, "measuring");
     for (auto& rr : results) {
       if (rr.variants.empty()) continue;
+      const crash::Doing doing("measuring " + rr.region.file + ":" + std::to_string(rr.region.line));
       std::vector<InputDecl> ins = regionInputs(rr);
       // Performance mode as the compiler sees it: uniforms are constants (a typical value: not 0, 1 or 0.5,
       // which would fold more than a user's setting). One mode is measured as the main one, the other
@@ -1595,6 +1612,7 @@ int main(int argc, char** argv) {
     info.dxbc = !backCfg.fxc.empty();
     for (auto& rr : results) {
       if (rr.variants.empty()) continue;
+      const crash::Doing doing("measuring " + rr.region.file + ":" + std::to_string(rr.region.line));
       std::vector<InputDecl> ins = regionInputs(rr);
       std::vector<const Expr*> exprs = {&rr.region.prog.target};
       for (const auto& v : rr.variants) exprs.push_back(&v.expr);

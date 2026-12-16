@@ -5,12 +5,17 @@ builds (`## <version>` up to the next `## `) into the release notes, so add to t
 Write for players, not programmers: short, plain words, what changes for the user. Technical details go in
 docs/notes/history.md.
 
-## 0.11.2
+## 0.11.3
 
 ### SweetOpt
-- **No more silent stops:** if SweetOpt stops with an error, the menu now says so instead of just going back.
+- **No more silent stops:** if SweetOpt stops with an error, it now says what went wrong and what it was working on,
+  and saves that in a file you can send in.
 - **Reads more modern HLSL:** shaders written for newer DirectX 12 projects (HLSL 2021: structs with functions,
   `select`, `typedef` and more) now load, and shaders whose main function has another name than `main` are found.
+- **Reads many more DirectX 12 shaders:** most shaders of big DirectX 12 engines now load, including ones that use
+  wave operations, bitfields and other Shader Model 6 features (in a test on one engine: 318 of 336 files, up from 4).
+- **All shader stages:** besides pixel, vertex and compute shaders, SweetOpt now also optimizes the math in geometry,
+  tessellation, mesh and ray tracing shaders. Their special instructions are left as they are.
 - **Finds a little more:** the search tries the kinds of rewrites that paid off most in earlier runs first.
 - **ReShade 6.9 effects:** effects that use what ReShade 6.9 added (such as `{ 1, 2, 3 }` lists for vectors and
   structs, and `isfinite`) now load, and `pow` with a whole-number power is treated the way ReShade 6.9 compiles it.

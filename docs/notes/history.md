@@ -3368,3 +3368,51 @@ Compared with the family's expected values and with earlier reports of the same 
   v1.10.2611, licenses in Docs\DXC-*): plain HLSL output is compiled with DXC (SM 6.6 per entry point stage, -HV 2021,
   16-bit types if the original needs them) for every SOPT_GROUP; a variant DXC rejects is dropped like one that does
   not parse ($SOPT_DXC, else dxc.exe next to sopt-fx). culpritSwitch reads DXC's file:line:col and any file extension.
+- Crash report (owner, 2026-12-14: a user's sopt-fx run stopped with no message): src/cli/crash.cpp. Each thread
+  records its activity (reading <file>, searching / checking / measuring <file:line>, checking the written <file>);
+  on an access violation, stack overflow, uncaught exception (terminate handler set per thread: MSVC keeps it per
+  thread) or abort, sopt-fx prints the reason and every activity, writes <out>/sopt-crash.txt (plus the command line)
+  and exits 3; a second crashing thread waits for the first report. SweetOpt.bat points to the file. Tested with an
+  injected null write and an uncaught exception in two search threads.
+- SM 6 / HLSL 2021 parsing, round 2 (2026-12-14; DirectX-Graphics-Samples and WickedEngine as test sets):
+  struct methods with #ifdef lines between ')' and '{' (were taken for prototypes); methods ordered so a sibling
+  called before its definition is parsed first (no recursion in HLSL; `obj.f(` is not a sibling call);
+  `operator[]` as the method __sopt_op_index, called by obj[i]; Interlocked* on an element of a resource array and on
+  a local / parameter holding a resource; array typedefs (one dimension); globallycoherent (skipped); `unsigned int`;
+  Gather on a single-channel float texture (a 4-wide sampler stand-in); bitfields (uint x : 24; read as the whole
+  uint, const so a shader writing one is refused); a struct declared in a function (also with variables); sizeof
+  (4 bytes a component, 8 for 64-bit, members / elements summed; a row of a flattened 2-D array is not handled);
+  `return f();` in a void function; static const without initializer; float indices (uint); matrix truncation in
+  casts, initializers and assignments; non-literal default parameters (text parsed at each call); clip(x) as
+  `if (any(x < 0)) discard;`; uint overloads of min / max (ReShade has none: max(1u, x) chose the float one);
+  overload ranking prefers the same base type over float <-> min16float (was ambiguous for WickedEngine's half
+  overloads and template instances). Wave / quad intrinsics (WaveActiveSum, QuadReadAcrossX, ...) read as texture
+  fetches of stand-ins (__sopt_wave_*): the call, arguments included, is a region input with no range (not the
+  [0, 1] guess of unknown textures; left out of sopt-facts.txt).
+- Other shader stages (owner, 2026-12-14: "support other stages too even if it has to skip some parts"): plain HLSL
+  entry points of geometry ([maxvertexcount]), hull ([patchconstantfunc]), domain ([domain] without it), mesh
+  ([outputtopology]), amplification and ray tracing ([shader("raygeneration")] etc. = shader_type::library) are
+  entries like ps / vs / cs; DXC checks them with gs / hs / ds / ms / as_6_6 and one lib_6_6 run per file. Syntax:
+  InputPatch / OutputPatch<T, N> read as T[N]; TriangleStream / LineStream / PointStream are handles (kind 'o'):
+  Append(v) stores v to a static global __sopt_emit_<shape> (the output), RestartStrip nothing; the modifiers
+  triangle / point / line / lineadj / triangleadj / vertices / indices / primitives / payload are skipped where a
+  type follows; RayDesc and BuiltInTriangleIntersectionAttributes are declared on first use. Ray tracing system
+  values (DispatchRaysIndex, WorldRayDirection, RayTCurrent, InstanceIndex, ...) and ReportHit are wave-style
+  stand-in inputs with no range and no [0, 1] guess. DispatchMesh, SetMeshOutputCounts, IgnoreHit and
+  AcceptHitAndEndSearch are no-ops; TraceRay / CallShader write every scalar / vector / matrix row of the payload with
+  an unknown stand-in in a [loop], so the payload is an input of unknown range afterwards (in a helper function the
+  loop makes regions reading it skip). SV_Position has the pixel range only in ps / vs / cs; SV_DomainLocation [0, 1].
+  No cost models per stage: the default model is used. Not yet: RayQuery, matrix system values (ObjectToWorld3x4),
+  uint system values as float inputs ("non-float texture fetch"), barycentrics' [0, 1].
+- SM 6 parsing, round 3 (2026-12-15): half as a type of its own where a file overloads for half and float (an ambiguous
+  call in a file using half: read again with half = min16float, so its costs are min16float's; without
+  -enable-16bit-types DXC gives half 32 bits); handles of another shape rank below the same shape (Texture2D /
+  Texture2D<half4> overloads); RayQuery<flags> as a handle (kind 'q'), its methods stand-in values whose text names no
+  input (two CommittedRayT() calls around Proceed() are two values: a variable holding one is an input, a window over
+  the call is skipped); RAY_FLAG_* / COMMITTED_* / CANDIDATE_* / HIT_KIND_* constants; and() / or(); function prototypes
+  with the body further down (moveCallers, the GLSL text move, now for HLSL too: attributes, template lines and
+  semantics, callers through other functions); Name[i].xy = v on an RW texture (parses, "resource write shape" skip);
+  scalars written to float2 / float3 elements; ConstantBuffer<T> Name[N] and a name equal to its struct's; centroid,
+  `uint const x`, a variable named pass, ';' after a method, [unroll(N)], #pragma anywhere, uint2-4 / int2-4 structured
+  buffer writes (tex1Dstore). Left: prototypes without a body (DXR library imports), work graphs, RWTexture1DArray,
+  ObjectToWorld3x4, IncrementCounter, global constants computed by user functions, DXC's own <...> includes.
