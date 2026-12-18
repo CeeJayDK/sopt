@@ -78,6 +78,7 @@
   <tr><td><code>roundadd</code>, <code>flooradd</code>, <code>fracadd</code></td><td>Some drivers undo these (the report's <code>precise forms</code> line says where). round / floor / frac built from adds with a magic constant (1.5 &times; 2<sup>23</sup>), for cards where the rounding instructions are slow.</td></tr>
   <tr><td><code>sign</code></td><td>HLSL <code>sign()</code>: fxc writes compare, compare, int subtract, int &rarr; float.</td></tr>
   <tr><td><code>signsel2</code>, <code>signbits</code>, <code>signsat</code>, <code>signmad</code>, <code>signclamp</code>, <code>signsel</code></td><td>other ways to get -1 / 0 / +1 (<code>signsel2</code> and <code>signbits</code> give +1 at 0; <code>signbits</code> copies the sign bit onto 1.0 with two integer instructions), without the int &rarr; float conversion that makes <code>sign()</code> slow on newer NVIDIA cards.</td></tr>
+  <tr><td><code>signx</code>, <code>signmadx</code>, <code>signclampx</code>, <code>subv</code>, <code>signv</code>, <code>signmadv</code>, <code>signclampv</code></td><td>the same sign forms of a plain value (<code>-x</code>) and of a difference of two per-pixel values (<code>-v</code>): shows whether a form is cheap by itself or only because the driver merges a subtracted setting into it.</td></tr>
 </table>
 
 <h3>Division and transcendentals</h3>

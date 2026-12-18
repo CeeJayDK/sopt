@@ -210,6 +210,18 @@ const Test kTests[] = {
     {"signsel", "mad((x - c.z) > 0.0 ? 1.0 : ((x - c.z) < 0.0 ? -1.0 : 0.0), c.x, c.y)", 0.5f, 1.0f, 1.1f, 0.0f, "sub",
      "exact sign: lt, lt, and, movc"},
     {"signsel2", "mad((x - c.z) >= 0.0 ? 1.0 : -1.0, c.x, c.y)", 0.5f, 1.0f, 1.1f, 0.0f, "sub", "not sign (1 at 0): ge, movc"},
+    // The sign forms above take x - c.z, which a driver can merge into their multiply by 1e38 (one fma: the uniform
+    // c.z * 1e38 costs nothing). The same forms of a plain value (-x) and of x - x * c.z (no merge possible).
+    {"signx", "mad(sign(x), c.x, c.y)", 0.5f, 1.0f, 0.0f, 0.0f, "mad", "sign of a plain value"},
+    {"signmadx", "mad(mad(saturate(mad(x, 1e38, 0.5)), 2.0, -1.0), c.x, c.y)", 0.5f, 1.0f, 0.0f, 0.0f, "mad",
+     "exact sign: mad_sat + mad"},
+    {"signclampx", "mad(clamp(x * 1e38, -1.0, 1.0), c.x, c.y)", 0.5f, 1.0f, 0.0f, 0.0f, "mad", "exact sign: mul, max, min"},
+    {"subv", "mad(x - x * c.z, c.x, c.y)", 0.5f, 1.0f, 0.5f, 0.0f, "mad", "base for the -v tests: a per-pixel difference"},
+    {"signv", "mad(sign(x - x * c.z), c.x, c.y)", 0.5f, 1.0f, 0.5f, 0.0f, "subv", "sign of a per-pixel difference"},
+    {"signmadv", "mad(mad(saturate(mad(x - x * c.z, 1e38, 0.5)), 2.0, -1.0), c.x, c.y)", 0.5f, 1.0f, 0.5f, 0.0f, "subv",
+     "exact sign: mad_sat + mad"},
+    {"signclampv", "mad(clamp((x - x * c.z) * 1e38, -1.0, 1.0), c.x, c.y)", 0.5f, 1.0f, 0.5f, 0.0f, "subv",
+     "exact sign: mul, max, min"},
     {"roundadd", "mad(roundAdd(x), c.x, c.y)", 0.5f, 1.0f, 0.0f, 0.0f, "mad", "round: (x + 1.5 * 2^23) - 1.5 * 2^23, precise"},
     {"flooradd", "mad(floorAdd(x), c.x, c.y)", 0.5f, 1.0f, 0.0f, 0.0f, "mad", "floor: r - saturate((r - x) * 1e38), precise"},
     {"fracadd", "mad(fracAdd(x), c.x, c.y)", 0.5f, 1.0f, 0.0f, 0.0f, "mad", "frac: d + saturate(d * -1e38), d = x - r, precise"},
@@ -798,7 +810,8 @@ struct Measured {
 // instead of against an fma; fp16 ops against their fp32 op.
 const std::pair<const char*, const char*> kStandsIn[] = {
     {"roundadd", "round"}, {"flooradd", "floor"}, {"fracadd", "frac"}, {"signsel2", "sign"}, {"signbits", "sign"},
-    {"signsat", "sign"}, {"signmad", "sign"}, {"signclamp", "sign"}, {"signsel", "sign"}, {"rsqrtnr0", "rsqrt"},
+    {"signsat", "sign"}, {"signmad", "sign"}, {"signclamp", "sign"}, {"signsel", "sign"},
+    {"signmadx", "signx"}, {"signclampx", "signx"}, {"signmadv", "signv"}, {"signclampv", "signv"}, {"rsqrtnr0", "rsqrt"},
     {"rsqrtnr1", "rsqrt"}, {"rcpnr0", "rcp"}, {"rcpnr1", "rcp"}, {"sqrtnr0", "sqrt"}, {"pow2floor", "exp2floor"},
     {"pow2ceil", "exp2ceil"}, {"acos4", "acos"}, {"acos1", "acos"}, {"atan4", "atan"}, {"atan5a", "atan"},
     {"atan2q", "atan2"}, {"mad16", "mad"}, {"add16", "add"}, {"mul16", "mul"}, {"max16", "max"}, {"rcp16", "rcp"},
@@ -813,7 +826,8 @@ const char* const kDisplayOrder[] = {
     "fmamax", "fmascale4", "fmascale0.25", "fmascale3", "addmax", "addscale4", "addscale3", "min", "max", "step", "add", "sub", "fma1", "madsatu", "madlit", "madlit1", "madinl", "mad2", "contract", "max3", "minmax", "clamp", "select",
     "lerp",
     "#Rounding and sign", "floor", "ceil", "round", "trunc", "frac", "roundadd", "flooradd", "fracadd", "signsel2", "signbits",
-    "signsat", "signmad", "signclamp", "signsel", "sign",
+    "signsat", "signmad", "signclamp", "signsel", "sign", "signmadx", "signclampx", "signx", "subv", "signmadv",
+    "signclampv", "signv",
     "#Division and transcendentals", "divxy", "rcp", "rsqrt", "sqrt", "div", "exp2", "log2", "log", "exp", "cos", "sin",
     "pow",
     "#Fast approximations (ShaderFastMathLib, bit tricks)", "rsqrtnr0", "rsqrtnr1", "rcpnr0", "rcpnr1", "sqrtnr0",

@@ -5,6 +5,12 @@ builds (`## <version>` up to the next `## `) into the release notes, so add to t
 Write for players, not programmers: short, plain words, what changes for the user. Technical details go in
 docs/notes/history.md.
 
+## 0.11.4
+
+### GPU Blueprint
+- **OpBench:** a few new tests of fast ways to compute the sign of a number, so SweetOpt can tell on which cards each
+  one really is faster.
+
 ## 0.11.3
 
 ### SweetOpt
