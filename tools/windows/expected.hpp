@@ -1126,40 +1126,40 @@ inline const Family kFamilies[] = {
      "udivvf 36.9 uhi 5.2 umod 59.3 umodc16 0.6 umodc7 22.0 umodf7 59.8 umodm7 7.5 umods 80.4 umods7 26.0 "
      "umodvf 60.5 unitf 7.1 utof 6.7 xor3 13.6 "},
     {"nvidia-blackwell", "Blackwell", 4, "cs",
-     "aAdd 1.3 aAdd1 254.4 aAnd 0.8 aAnd1 409.5 aCmpXchg 7.5 aCmpXchg1 850.3 aMax 1.3 aMax1 411.1 aMin 0.8 "
-     "aMin1 411.7 aOr 0.8 aOr1 411.6 aXchg 0.9 aXchg1 411.2 aXor 0.8 aXor1 411.0 abs -0.0 acos 41.9 "
-     "acos1 25.5 acos4 38.2 acosh 51.1 add 3.3 add16 3.4 addlshl 6.6 addmax 7.2 addscale3 3.6 "
-     "addscale4 3.6 all3and 20.9 andor 13.4 any3abs 26.3 any3max 27.7 any3or 20.6 any4abs 36.7 "
-     "any4max3 30.4 any4or 25.5 any4pairs 27.1 arraybase 25.3 arrayread 25.7 arraywrite 1177.5 asin 45.2 "
-     "asinh 51.1 atan 64.1 atan2 72.0 atan2-od 80.3 atan2q 31.7 atan4 20.7 atan5a 36.0 atanh 51.5 "
-     "atombase 23.4 barrier 20.7 bfe 13.7 bitcast 0.0 bitor 3.7 bitrev 17.2 bitsel 13.5 branchdiv 218.1 "
-     "branchuni 107.6 ceil 23.0 clamp 7.9 clamp-od 7.9 constarray 410.8 contract 4.6 cos 24.7 cosh 50.3 "
-     "cross 24.5 cvt1 3.2 degrees 0.5 det3 34.9 distance 42.2 div 24.1 divxy 20.7 dot2 6.7 dot3 10.3 "
-     "dot4 13.2 exp 24.7 exp2 23.4 exp2_16 23.9 exp2ceil 78.0 exp2floor 78.0 f16round 7.2 f16tof32 3.3 "
-     "f32tof16 20.2 faceforward 26.3 fbh 15.1 fbl 41.4 floor 23.4 flooradd 17.9 fma+cvt -1.2 fma+fma -0.0 "
-     "fma+half 0.7 fma+int -4.3 fma+minmax 0.4 fma+rcp -13.3 fma1 3.5 fma4+rcp -20.5 fmamax 7.7 "
-     "fmascale0.25 3.3 fmascale3 3.3 fmascale4 3.1 fmod 28.4 fmod-od 31.1 frac 23.4 fracadd 17.8 "
-     "frexp 36.1 ftoitof 23.6 ftou 11.4 groupbarrier 143.6 gsbase 25.1 gsbase32 24.8 gsbase4 47.1 "
-     "gsread 3.8 gsread32 344.4 gsread4 9.3 gswrite 7.3 gswrite32 410.1 gswriteread 25.6 half1 -0.3 "
-     "iabs 6.8 iadd 3.4 iadd3 6.8 iand 0.9 icmpsel 8.4 idiv 74.1 idivc16 28.1 idivc7 47.7 idivs16 19.4 "
-     "ilp1 3.5 ilp2 1.5 ilp3 0.6 ilp4 0.5 ilp5 0.3 ilp6 0.6 imad 6.8 imin 3.5 imod 76.3 imodc16 24.1 "
-     "imodc7 47.2 imods16 20.5 imul 0.2 ineg 3.4 int 6.2 irot 13.6 irot-od 6.9 isfinite 11.3 ishl 1.4 "
-     "ishr 4.7 isinf 11.6 isnan 6.9 itof 7.2 ixmul 3.0 ldexp 20.6 length 29.7 lerp 7.9 lerp-od 7.7 "
-     "log 23.1 log10 23.4 log2 23.4 log2_16 24.0 lshladd 7.6 mad 4.0 mad16 -0.4 mad16v3 -0.4 mad2 4.6 "
-     "mad2v 3.7 mad3v 7.1 mad4v 11.7 madinl -0.4 madlit 0.3 madlit1 -0.5 madsatu -0.0 maj3 14.0 "
-     "matmul4 64.0 max 3.4 max16 2.6 max3 4.6 membarrier 180.5 min 3.4 minmax 4.4 minmax1 3.0 mix16 10.9 "
-     "mod 27.2 modf 23.4 mul 0.5 mul16 3.4 mulxx 3.3 neg -0.1 negabs -0.0 normalize 30.5 omod0.125 0.9 "
-     "omod0.25 0.8 omod2 0.5 omod3 0.9 omod4 1.7 omod8 -1.1 omodhalf 1.0 or3 13.5 popc 14.0 pow 49.7 "
-     "pow2ceil 7.3 pow2floor 3.6 radians 0.5 rcp 23.4 rcp1 23.4 rcp16 24.0 rcpmax 23.0 rcpnr0 3.4 "
-     "rcpnr1 11.3 reflect 27.1 refract 68.4 round 23.4 roundadd 6.9 rsqrt 23.7 rsqrtnr0 9.4 rsqrtnr1 18.3 "
-     "satmad -0.2 saturate 0.2 scale0.0625 3.1 scale0.125 0.0 scale0.25 -0.0 scale16 3.1 scale2 3.2 "
-     "scale2-od -0.0 scale3 3.0 scale4 -0.2 scale4-od -0.3 scale8 -0.1 scalehalf -0.2 scaleneg0.5 2.7 "
-     "scaleneg4 3.1 scaleneg8 3.1 select 8.2 selectboth 214.4 shladd5 0.1 shladd5-od 0.1 sign 18.2 "
-     "sign-od 18.4 signbits 9.6 signclamp 11.0 signmad 7.5 signsat 11.0 signsel 14.9 signsel2 3.4 sin 24.4 "
-     "sincos 47.9 sinh 51.3 smoothstep 18.6 smoothstep-od 19.7 sqmax 7.9 sqmax-od 7.9 sqrt 23.4 "
-     "sqrt16 23.9 sqrtnr0 3.7 step 3.3 sub 3.4 tan 78.0 tanh 78.9 trunc 23.4 udiv 61.8 udivc16 7.9 "
-     "udivc7 26.2 udivf7 36.1 udivm7 6.9 udivs 77.6 udivs7 23.5 udivvf 38.3 uhi 7.9 umod 62.2 umodc16 1.7 "
-     "umodc7 27.3 umodf7 65.7 umodm7 9.0 umods 67.8 umods7 24.8 umodvf 65.7 unitf 7.2 utof 6.9 xor3 13.5 "},
+     "aAdd 1.3 aAdd1 254.6 aAnd 0.9 aAnd1 409.5 aCmpXchg 7.6 aCmpXchg1 848.8 aMax 1.7 aMax1 411.1 aMin 0.8 "
+     "aMin1 411.7 aOr 1.5 aOr1 411.6 aXchg 0.9 aXchg1 410.7 aXor 0.8 aXor1 410.4 abs -0.0 acos 41.9 "
+     "acos1 25.6 acos4 38.4 acosh 51.0 add 3.4 add16 3.4 addlshl 6.6 addmax 7.2 addscale3 3.6 "
+     "addscale4 3.5 all3and 20.9 andor 13.4 any3abs 26.3 any3max 27.8 any3or 20.8 any4abs 36.7 "
+     "any4max3 30.4 any4or 25.6 any4pairs 27.2 arraybase 25.3 arrayread 25.6 arraywrite 1177.5 asin 45.2 "
+     "asinh 51.1 atan 64.1 atan2 72.0 atan2-od 81.4 atan2q 31.7 atan4 21.3 atan5a 36.5 atanh 51.6 "
+     "atombase 23.4 barrier 21.0 bfe 13.7 bitcast -0.0 bitor 3.7 bitrev 17.1 bitsel 13.4 branchdiv 218.1 "
+     "branchuni 107.5 ceil 23.0 clamp 7.9 clamp-od 7.9 constarray 410.0 contract 4.6 cos 24.7 cosh 51.2 "
+     "cross 24.5 cvt1 3.0 degrees 0.5 det3 34.9 distance 42.2 div 23.4 divxy 20.5 dot2 6.7 dot3 10.3 "
+     "dot4 13.2 exp 24.7 exp2 23.4 exp2_16 23.8 exp2ceil 78.1 exp2floor 78.1 f16round 7.2 f16tof32 3.5 "
+     "f32tof16 20.0 faceforward 26.6 fbh 15.4 fbl 41.4 floor 23.4 flooradd 17.9 fma+cvt -1.2 fma+fma 0.0 "
+     "fma+half 0.7 fma+int -4.3 fma+minmax 0.5 fma+rcp -13.3 fma1 3.5 fma4+rcp -20.4 fmamax 7.7 "
+     "fmascale0.25 3.3 fmascale3 3.3 fmascale4 3.2 fmod 28.4 fmod-od 31.1 frac 23.4 fracadd 17.8 "
+     "frexp 36.2 ftoitof 23.6 ftou 11.4 groupbarrier 142.7 gsbase 25.1 gsbase32 24.9 gsbase4 48.0 "
+     "gsread 4.0 gsread32 344.4 gsread4 9.3 gswrite 7.7 gswrite32 409.2 gswriteread 26.1 half1 -0.3 "
+     "iabs 6.7 iadd 3.3 iadd3 6.8 iand 0.5 icmpsel 8.4 idiv 74.5 idivc16 25.0 idivc7 46.3 idivs16 18.3 "
+     "ilp1 3.5 ilp2 1.5 ilp3 0.6 ilp4 0.5 ilp5 0.3 ilp6 0.6 imad 6.8 imin 3.4 imod 76.3 imodc16 23.3 "
+     "imodc7 46.2 imods16 20.6 imul 0.1 ineg 3.4 int 6.3 irot 13.6 irot-od 6.9 isfinite 11.3 ishl 1.4 "
+     "ishr 4.6 isinf 11.4 isnan 6.9 itof 6.8 ixmul 3.0 ldexp 20.6 length 29.3 lerp 7.9 lerp-od 7.7 "
+     "log 23.0 log10 23.4 log2 23.4 log2_16 23.9 lshladd 7.6 mad 4.0 mad16 -0.4 mad16v3 -0.9 mad2 4.6 "
+     "mad2v 3.7 mad3v 7.3 mad4v 11.7 madinl -0.4 madlit 0.3 madlit1 -0.5 madsatu -0.0 maj3 14.0 "
+     "matmul4 64.1 max 3.4 max16 2.6 max3 4.5 membarrier 179.7 min 3.4 minmax 4.4 minmax1 3.0 mix16 11.1 "
+     "mod 27.1 modf 23.4 mul 0.5 mul16 3.4 mulxx 3.4 neg -0.1 negabs -0.0 normalize 30.2 omod0.125 0.9 "
+     "omod0.25 0.8 omod2 0.5 omod3 0.9 omod4 1.7 omod8 -1.1 omodhalf 1.0 or3 13.4 popc 14.0 pow 50.6 "
+     "pow2ceil 7.5 pow2floor 3.6 radians 0.5 rcp 23.3 rcp1 23.4 rcp16 23.9 rcpmax 23.0 rcpnr0 3.4 "
+     "rcpnr1 11.3 reflect 27.3 refract 68.4 round 23.3 roundadd 6.9 rsqrt 23.7 rsqrtnr0 9.4 rsqrtnr1 18.5 "
+     "satmad -0.2 saturate 0.2 scale0.0625 3.2 scale0.125 0.0 scale0.25 -0.0 scale16 3.1 scale2 3.1 "
+     "scale2-od 0.0 scale3 3.0 scale4 -0.1 scale4-od -0.1 scale8 -0.0 scalehalf 0.0 scaleneg0.5 2.7 "
+     "scaleneg4 2.8 scaleneg8 3.1 select 8.2 selectboth 214.7 shladd5 0.1 shladd5-od 0.1 sign 18.2 "
+     "sign-od 18.1 signbits 9.6 signclamp 11.0 signmad 7.6 signsat 11.0 signsel 14.9 signsel2 3.4 sin 24.6 "
+     "sincos 47.7 sinh 51.2 smoothstep 18.7 smoothstep-od 19.7 sqmax 7.8 sqmax-od 7.9 sqrt 23.4 "
+     "sqrt16 23.8 sqrtnr0 3.7 step 3.4 sub 3.4 tan 78.1 tanh 78.8 trunc 23.4 udiv 61.9 udivc16 6.8 "
+     "udivc7 25.1 udivf7 38.6 udivm7 6.9 udivs 77.4 udivs7 23.4 udivvf 38.1 uhi 6.8 umod 62.2 umodc16 0.2 "
+     "umodc7 26.2 umodf7 65.7 umodm7 7.7 umods 77.5 umods7 27.5 umodvf 65.5 unitf 7.1 utof 6.8 xor3 13.5 "},
     {"nvidia-blackwell", "Blackwell", 4, "ps",
      "abs 0.0 acos 39.0 acos1 22.9 acos4 36.5 acosh 52.2 add 3.5 add16 3.4 addlshl 7.0 addmax 7.6 "
      "addscale3 3.3 addscale4 3.3 all3and 21.3 andor 13.3 any3abs 27.2 any3max 27.5 any3or 21.3 "
@@ -1904,9 +1904,9 @@ inline const RunTime kRunTimes[] = {
     {"nvidia-ampere", "OpBench", 60, 6},
     {"nvidia-ampere", "StageBench", 56, 2},
     {"nvidia-ampere", "TexBench", 154, 2},
-    {"nvidia-blackwell", "OpBench", 54, 4},
-    {"nvidia-blackwell", "StageBench", 39, 1},
-    {"nvidia-blackwell", "TexBench", 105, 1},
+    {"nvidia-blackwell", "OpBench", 55, 4},
+    {"nvidia-blackwell", "StageBench", 38, 1},
+    {"nvidia-blackwell", "TexBench", 110, 1},
     {"nvidia-fermi", "OpBench", 907, 1},
     {"nvidia-maxwell1", "OpBench", 91, 1},
     {"nvidia-maxwell2", "OpBench", 77, 1},

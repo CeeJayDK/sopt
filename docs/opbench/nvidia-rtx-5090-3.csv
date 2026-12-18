@@ -1,0 +1,828 @@
+# OpBench 0.11.0
+# gpu: NVIDIA GeForce RTX 5090
+# vendor: 0x10DE
+# device: 0x2B85
+# driver: 32.0.16.2147
+# timestamp check: 1024 / 2048 units: CPU 8.97 / 18.01 ms, GPU timestamps 8.993 / 17.982 ms: timestamps kept
+# precise forms: D3D9 WRONG (round floor-frac float2-round); D3D10 right; D3D11 pixel right; D3D11 compute right; D3D12 WRONG (float2-round)
+# min16float: 16-bit
+# reference drift tput: 14.12%
+# reference drift dep: 2.87%
+# reference drift lat: 0.30%
+# run time: 60 s
+# family: nvidia-blackwell (Blackwell, 4 cards)
+# differs from the family: gswrite 9.3 (usually 7.4); aAnd 3.1 (usually 0.8); aOr 3.0 (usually 0.8); aXor 2.3 (usually 0.8); aMin 3.0 (usually 0.8); aXchg 3.7 (usually 0.8); arraywrite 1621.9 (usually 1081.6);
+# fp32: 118.934 TFLOPS
+# fp16 (min16float): 115.417 TFLOPS
+# special functions (rcp): 7631.1 Gops/s
+config,test,base,iters,ms,ns_per_step,units,units_vs_base,vs_base_fwd,vs_base_bwd,passes,consensus,readings,step,note,expected
+tput,mad,,1024,2.6112,0.000019,4.000,4.000,4.000,4.000,2,yes,4.000;4.000,"mad(x, c.x, c.y)","reference: one fma per step",4.0
+tput,add,mad,512,2.4248,0.000035,7.427,3.427,3.425,3.430,2,yes,7.425;7.430,"mad(x + c.z, c.x, c.y)","",3.4
+tput,sub,mad,512,2.4241,0.000035,7.418,3.418,3.419,3.417,2,yes,7.419;7.417,"mad(c.z - x, c.x, c.y)","",3.4
+tput,mul,mad,1024,2.9591,0.000022,4.524,0.524,0.522,0.525,2,yes,4.522;4.525,"mad(x * c.z, c.x, c.y)","~0 where the driver merges it: x * (c.z * c.x)",0.5
+tput,fma1,,1024,2.2928,0.000017,3.507,3.507,3.501,3.513,2,yes,3.501;3.513,"mad(x, x, c.x)","one fma, one constant: the fp32 score where it is faster",3.5
+tput,madsatu,mad,1024,2.6091,0.000019,3.992,-0.008,-0.014,-0.002,2,yes,3.986;3.998,"saturate(mad(x, c.x, c.y))","base for the literal tests: two uniforms",-0.0
+tput,madlit,madsatu,1024,2.8236,0.000021,4.319,0.326,0.322,0.330,2,yes,4.309;4.328,"saturate(mad(x, k + 1.5, -0.5 - k * 0.1))","two literals: a v_mov on GCN?",0.3
+tput,madlit1,madsatu,1024,2.2930,0.000017,3.501,-0.492,-0.486,-0.497,2,yes,3.500;3.501,"saturate(mad(x, k + 1.5, c.y))","a literal and a uniform",-0.5
+tput,madinl,madsatu,1024,2.3206,0.000017,3.552,-0.440,-0.440,-0.441,2,yes,3.546;3.557,"saturate(mad(x, 2.0, -0.5))","inline constants: free to encode on AMD",-0.4
+tput,mad2,mad,512,2.8202,0.000041,8.606,4.606,4.613,4.599,2,yes,8.613;8.599,"mad(mad(x, c.z, c.w), c.x, c.y)","a second mad",4.7
+tput,min,mad,512,2.4039,0.000035,7.362,3.362,3.369,3.356,2,yes,7.369;7.356,"mad(min(x, c.z), c.x, c.y)","",3.4
+tput,max,mad,512,2.4046,0.000035,7.372,3.372,3.372,3.371,2,yes,7.372;7.371,"mad(max(x, c.z), c.x, c.y)","",3.4
+tput,neg,mad,512,1.3113,0.000019,4.018,0.018,0.010,0.026,2,yes,4.010;4.026,"mad(-x, c.x, c.y)","source modifier",-0.1
+tput,abs,mad,1024,2.6104,0.000019,3.999,-0.001,0.000,-0.002,2,yes,4.000;3.998,"mad(abs(x), c.x, c.y)","source modifier",0.0
+tput,negabs,mad,1024,2.6115,0.000019,4.000,-0.000,-0.001,0.000,2,yes,3.999;4.000,"mad(-abs(x), c.x, c.y)","source modifiers",-0.0
+tput,saturate,mad,1024,2.7491,0.000020,4.209,0.209,0.204,0.215,2,yes,4.204;4.215,"mad(saturate(x), c.x, c.y)","output modifier of the previous mad",0.2
+tput,clamp,mad,512,3.8933,0.000057,11.923,7.923,7.934,7.912,2,yes,11.934;11.912,"mad(clamp(x, c.z, c.w), c.x, c.y)","AMD: v_med3",7.9
+tput,floor,mad,128,2.2359,0.000130,27.402,23.402,23.425,23.379,2,yes,27.425;27.379,"mad(floor(x), c.x, c.y)","",23.4
+tput,ceil,mad,128,2.2362,0.000130,27.320,23.320,23.290,23.350,2,yes,27.290;27.350,"mad(ceil(x), c.x, c.y)","",23.0
+tput,round,mad,128,2.2364,0.000130,27.366,23.366,23.377,23.356,2,yes,27.377;27.356,"mad(round(x), c.x, c.y)","",23.3
+tput,trunc,mad,128,2.2362,0.000130,27.339,23.339,23.346,23.332,2,yes,27.346;27.332,"mad(trunc(x), c.x, c.y)","round toward zero (fxc: round_z)",23.4
+tput,frac,mad,128,2.2547,0.000131,27.385,23.385,23.342,23.428,2,yes,27.342;27.428,"mad(frac(x), c.x, c.y)","",23.2
+tput,sign,sub,128,2.1247,0.000124,25.825,18.407,18.395,18.420,2,yes,25.814;25.836,"mad(sign(x - c.z), c.x, c.y)","sign of a difference",18.1
+tput,step,mad,512,2.4040,0.000035,7.356,3.356,3.352,3.359,2,yes,7.352;7.359,"mad(step(c.z, x), c.x, c.y)","",3.4
+tput,select,mad,512,3.9729,0.000058,12.169,8.169,8.159,8.179,2,yes,12.159;12.179,"mad(x < c.z ? c.w : x, c.x, c.y)","compare + cndmask",8.2
+tput,lerp,mad,512,3.8785,0.000056,11.890,7.890,7.897,7.883,2,yes,11.897;11.883,"mad(lerp(c.z, x, c.w), c.x, c.y)","",7.9
+tput,rcp,mad,128,2.2306,0.000130,27.327,23.327,23.345,23.310,2,yes,27.345;27.310,"mad(rcp(x), c.x, c.y)","",23.4
+tput,div,mad,128,2.2309,0.000130,27.264,23.264,23.290,23.238,2,yes,27.290;27.238,"mad(c.z / x, c.x, c.y)","c / x",23.4
+tput,divxy,add,128,2.2802,0.000133,27.878,20.450,20.462,20.438,2,yes,27.887;27.868,"mad(x / (x + c.z), c.x, c.y)","x / y",20.4
+tput,sqrt,mad,128,2.2304,0.000130,27.290,23.290,23.290,23.291,2,yes,27.290;27.291,"mad(sqrt(x), c.x, c.y)","",23.4
+tput,rsqrt,mad,128,2.2309,0.000130,27.262,23.262,23.242,23.281,2,yes,27.242;27.281,"mad(rsqrt(x), c.x, c.y)","",23.7
+tput,exp2,mad,128,2.2305,0.000130,27.257,23.257,23.294,23.221,2,yes,27.294;27.221,"mad(exp2(x), c.x, c.y)","",23.4
+tput,rsqrtnr0,mad,256,2.2033,0.000064,13.354,9.354,9.366,9.341,2,yes,13.366;13.341,"mad(asfloat(0x5F3759DFu - (asuint(x) >> 1)), c.x, c.y)","rsqrt guess, no NR step (3.4% off): shift, int sub",9.4
+tput,rsqrtnr1,mad,256,3.7543,0.000109,22.726,18.726,18.663,18.790,2,yes,22.663;22.790,"mad(rsqrtNR1(x), c.x, c.y)","rsqrt guess + 1 NR step (0.18% off)",18.4
+tput,rcpnr0,mad,512,2.4277,0.000035,7.395,3.395,3.365,3.424,2,yes,7.365;7.424,"mad(asfloat(0x7EF311C2u - asuint(x)), c.x, c.y)","rcp guess, no NR step (5% off): int sub",3.4
+tput,rcpnr1,mad,256,2.5231,0.000073,15.469,11.469,11.491,11.447,2,yes,15.491;15.447,"mad(rcpNR1(x), c.x, c.y)","rcp guess + 1 NR step (0.26% off)",11.3
+tput,sqrtnr0,mad,512,2.5498,0.000037,7.743,3.743,3.755,3.732,2,yes,7.755;7.732,"mad(asfloat(0x1FBD1DF5u + (asuint(x) >> 1)), c.x, c.y)","sqrt guess, no NR step (4.5% off): shift, int add",3.7
+tput,pow2floor,mad,256,1.2694,0.000037,7.753,3.753,3.758,3.748,2,yes,7.758;7.748,"mad(asfloat(asuint(x) & 0x7F800000u), c.x, c.y)","exp2(floor(log2(x))) from the bits: one and (exact)",3.6
+tput,exp2floor,mad,64,3.3687,0.000392,81.892,77.892,78.003,77.781,2,yes,82.003;81.781,"mad(exp2(floor(log2(x))), c.x, c.y)","the same written out",78.3
+tput,pow2ceil,mad,512,3.8103,0.000055,11.569,7.569,7.540,7.598,2,yes,11.540;11.598,"mad(asfloat((asuint(x) + 0x007FFFFFu) & 0x7F800000u), c.x, c.y)","exp2(ceil(log2(x))) from the bits: add, and (exact)",7.5
+tput,exp2ceil,mad,64,3.3687,0.000392,81.844,77.844,77.704,77.983,2,yes,81.704;81.983,"mad(exp2(ceil(log2(x))), c.x, c.y)","the same written out",78.3
+tput,log2,mad,128,2.2306,0.000130,27.270,23.270,23.296,23.243,2,yes,27.296;27.243,"mad(log2(x), c.x, c.y)","",23.4
+tput,exp,mad,128,2.3403,0.000136,28.682,24.682,24.669,24.694,2,yes,28.669;28.694,"mad(exp(x), c.x, c.y)","fxc: mul + exp2",24.7
+tput,log,mad,128,2.2307,0.000130,27.292,23.292,23.280,23.303,2,yes,27.280;27.303,"mad(log(x), c.x, c.y)","fxc: log2 + mul",22.9
+tput,pow,mad,64,2.2304,0.000260,54.589,50.589,50.592,50.586,2,yes,54.592;54.586,"mad(pow(x, c.z), c.x, c.y)","fxc: log2, mul, exp2",50.4
+tput,sin,mad,128,2.3354,0.000136,28.532,24.532,24.529,24.535,2,yes,28.529;28.535,"mad(sin(x), c.x, c.y)","",24.5
+tput,cos,mad,128,2.3355,0.000136,28.608,24.608,24.591,24.625,2,yes,28.591;28.625,"mad(cos(x), c.x, c.y)","",24.7
+tput,sqmax,mad,512,3.8739,0.000056,11.776,7.776,7.845,7.707,2,yes,11.845;11.707,"mad(max(x * x, x), c.x, c.y)","base for the scale tests",7.8
+tput,scale2,sqmax,256,2.4602,0.000072,14.909,3.134,3.096,3.171,2,yes,14.941;14.878,"mad(max(x * x * 2.0, x), c.x, c.y)","fxc writes * 2 as x + x (here dp2): what D3D gets",3.2
+tput,scalehalf,sqmax,512,3.9039,0.000057,11.861,0.085,0.003,0.167,2,yes,11.848;11.873,"mad(max(x * x * 0.5, x), c.x, c.y)","AMD: output modifier, ~0",-0.0
+tput,scale4,sqmax,512,3.8930,0.000057,11.849,0.073,0.024,0.123,2,yes,11.868;11.829,"mad(max(x * x * 4.0, x), c.x, c.y)","AMD: output modifier, ~0",-0.3
+tput,scale8,sqmax,512,3.8890,0.000057,11.812,0.037,-0.110,0.184,2,yes,11.734;11.890,"mad(max(x * x * 8.0, x), c.x, c.y)","DX9 _x8; NVIDIA FMUL .M8?",-0.1
+tput,scale0.25,sqmax,512,3.8828,0.000057,11.725,-0.051,-0.148,0.046,2,yes,11.697;11.752,"mad(max(x * x * 0.25, x), c.x, c.y)","DX9 _d4; NVIDIA FMUL .D4?",-0.0
+tput,scale0.125,sqmax,512,3.9204,0.000057,11.836,0.061,-0.021,0.142,2,yes,11.824;11.849,"mad(max(x * x * 0.125, x), c.x, c.y)","DX9 _d8",0.0
+tput,scale3,sqmax,256,2.4768,0.000072,15.036,3.260,3.161,3.359,2,yes,15.006;15.066,"mad(max(x * x * 3.0, x), c.x, c.y)","control: a full multiply",2.9
+tput,mulxx,mad,512,2.4437,0.000036,7.434,3.434,3.433,3.435,2,yes,7.433;7.435,"mad(x * x, c.x, c.y)","a multiply no driver can merge",3.4
+tput,scale16,sqmax,256,2.4735,0.000072,15.026,3.250,3.182,3.319,2,yes,15.026;15.025,"mad(max(x * x * 16.0, x), c.x, c.y)","beyond x8",3.0
+tput,scale0.0625,sqmax,256,2.4724,0.000072,15.034,3.258,3.196,3.320,2,yes,15.041;15.027,"mad(max(x * x * 0.0625, x), c.x, c.y)","beyond /8",3.2
+tput,scaleneg4,sqmax,256,2.4724,0.000072,14.187,2.411,3.142,1.681,2,yes,14.987;13.387,"mad(max(x * x * -4.0, x), c.x, c.y)","a negative scale",3.1
+tput,scaleneg0.5,sqmax,256,2.4737,0.000072,15.025,3.249,3.181,3.317,2,yes,15.026;15.024,"mad(max(x * x * -0.5, x), c.x, c.y)","a negative scale",2.7
+tput,scaleneg8,sqmax,256,2.4888,0.000072,15.054,3.278,3.202,3.354,2,yes,15.047;15.060,"mad(max(x * x * -8.0, x), c.x, c.y)","a negative scale",3.1
+tput,fmamax,mad,512,3.9090,0.000057,11.825,7.825,7.786,7.865,2,yes,11.786;11.865,"mad(max(mad(x, x, x), x), c.x, c.y)","base for the fma scale tests",7.5
+tput,fmascale4,fmamax,256,2.4717,0.000072,15.015,3.190,3.215,3.164,2,yes,15.001;15.029,"mad(max(mad(x, x, x) * 4.0, x), c.x, c.y)","AMD: omod on v_fma",3.2
+tput,fmascale0.25,fmamax,256,2.4731,0.000072,15.045,3.220,3.273,3.166,2,yes,15.059;15.031,"mad(max(mad(x, x, x) * 0.25, x), c.x, c.y)","not an AMD scale",3.5
+tput,fmascale3,fmamax,256,2.4859,0.000072,15.013,3.187,3.201,3.174,2,yes,14.987;15.039,"mad(max(mad(x, x, x) * 3.0, x), c.x, c.y)","control",3.4
+tput,addmax,mad,512,3.6880,0.000054,11.290,7.290,7.204,7.376,2,yes,11.204;11.376,"mad(max(x + abs(x), x), c.x, c.y)","base for the add scale tests",7.2
+tput,addscale4,addmax,256,2.4386,0.000071,14.823,3.533,3.702,3.364,2,yes,14.906;14.740,"mad(max((x + abs(x)) * 4.0, x), c.x, c.y)","AMD: omod on v_add",3.6
+tput,addscale3,addmax,256,2.4456,0.000071,14.955,3.665,3.727,3.603,2,yes,14.931;14.979,"mad(max((x + abs(x)) * 3.0, x), c.x, c.y)","control",3.6
+tput,max3,max,512,3.8873,0.000057,11.911,4.539,4.536,4.543,2,yes,11.908;11.914,"mad(max(max(x, c.z), c.w), c.x, c.y)","AMD: v_max3, ~0",4.5
+tput,minmax,max,512,3.8959,0.000057,11.936,4.564,4.552,4.576,2,yes,11.925;11.948,"mad(min(max(x, c.z), c.w), c.x, c.y)","AMD: v_minmax / v_med3, ~0",4.4
+tput,contract,mad,512,2.8187,0.000041,8.636,4.636,4.615,4.657,2,yes,8.615;8.657,"mad(x * c.z + c.w, c.x, c.y)","mul + add: one fma like mad2?",4.6
+tput,satmad,mad2,512,2.8237,0.000041,8.604,-0.002,-0.035,0.031,2,yes,8.578;8.630,"mad(saturate(mad(x, c.z, c.w)), c.x, c.y)","saturate as output modifier, ~0",-0.2
+tput,signsat,sub,256,3.0263,0.000088,18.550,11.132,11.138,11.126,2,yes,18.557;18.543,"mad(saturate((x - c.z) * 1e38) - saturate((x - c.z) * -1e38), c.x, c.y)","exact sign: mul_sat + add",11.0
+tput,signmad,sub,256,2.4593,0.000072,14.992,7.574,7.570,7.579,2,yes,14.989;14.995,"mad(mad(saturate(mad(x - c.z, 1e38, 0.5)), 2.0, -1.0), c.x, c.y)","exact sign: mad_sat + mad",7.5
+tput,signclamp,sub,256,3.0104,0.000088,18.318,10.900,10.899,10.902,2,yes,18.318;18.319,"mad(clamp((x - c.z) * 1e38, -1.0, 1.0), c.x, c.y)","exact sign: mul, max, min",11.0
+tput,signsel,sub,256,3.6981,0.000108,22.379,14.962,14.980,14.943,2,yes,22.399;22.360,"mad((x - c.z) > 0.0 ? 1.0 : ((x - c.z) < 0.0 ? -1.0 : 0.0), c.x, c.y)","exact sign: lt, lt, and, movc",14.9
+tput,signsel2,sub,512,3.5125,0.000051,10.763,3.345,3.332,3.358,2,yes,10.751;10.775,"mad((x - c.z) >= 0.0 ? 1.0 : -1.0, c.x, c.y)","not sign (1 at 0): ge, movc",3.4
+tput,roundadd,mad,512,3.6123,0.000053,10.986,6.986,6.991,6.981,2,yes,10.991;10.981,"mad(roundAdd(x), c.x, c.y)","round: (x + 1.5 * 2^23) - 1.5 * 2^23, precise",6.8
+tput,flooradd,mad,256,3.5715,0.000104,21.845,17.845,17.869,17.820,2,yes,21.869;21.820,"mad(floorAdd(x), c.x, c.y)","floor: r - saturate((r - x) * 1e38), precise",17.9
+tput,fracadd,mad,256,3.6046,0.000105,21.835,17.835,17.766,17.905,2,yes,21.766;21.905,"mad(fracAdd(x), c.x, c.y)","frac: d + saturate(d * -1e38), d = x - r, precise",17.8
+tput,mad2v,mad,512,2.5186,0.000037,7.710,3.710,3.723,3.698,2,yes,7.723;7.698,"mad(x, c.x, c.y)","2 fmas (float2)",3.8
+tput,mad3v,mad,512,3.7242,0.000054,11.313,7.313,7.323,7.303,2,yes,11.323;11.303,"mad(x, c.x, c.y)","3 fmas (float3)",7.4
+tput,mad4v,mad,256,2.5887,0.000075,15.750,11.750,11.749,11.751,2,yes,15.749;15.751,"mad(x, c.x, c.y)","4 fmas (float4)",11.7
+tput,dot2,mad2v,256,2.3931,0.000070,14.555,6.845,6.836,6.854,2,yes,14.559;14.552,"mad(x.yx, dot(x, c.zw), c.y)","dot2: mul + fma",6.7
+tput,dot3,mad3v,256,3.5871,0.000104,21.652,10.339,10.352,10.327,2,yes,21.675;21.629,"mad(x.yzx, dot(x, c.zwz), c.y)","dot3: mul + 2 fma",10.2
+tput,dot4,mad4v,128,2.4005,0.000140,29.002,13.252,13.091,13.412,2,yes,28.840;29.163,"mad(x.yzwx, dot(x, c.zwzw), c.y)","dot4: mul + 3 fma",13.2
+tput,cross,mad3v,128,3.0340,0.000177,36.648,25.335,25.306,25.363,2,yes,36.629;36.666,"mad(cross(x, c.zwy), c.x, c.y)","cross: 3 mul + 3 fma",24.4
+tput,normalize,mad3v,128,3.4244,0.000199,41.627,30.314,30.571,30.057,2,yes,41.894;41.360,"mad(normalize(x), c.x, c.y)","dot3, rsqrt, 3 mul",30.0
+tput,length,mad3v,128,3.3052,0.000192,39.920,28.607,28.587,28.627,2,yes,39.910;39.929,"mad(x.yzx, c.x, c.y) - length(x) * c.z","dot3, sqrt, plus one fma",29.9
+tput,distance,mad3v,64,2.2558,0.000263,54.819,43.507,43.461,43.553,2,yes,54.784;54.855,"mad(x.yzx, c.x, c.y) - distance(x, c.zwz) * c.z","3 sub, dot3, sqrt, plus one fma",41.7
+tput,reflect,mad3v,128,3.2580,0.000190,39.377,28.064,28.025,28.103,2,yes,39.349;39.406,"mad(reflect(x, c.zwz), c.x, c.y)","i - 2 * dot(i, n) * n",27.3
+tput,refract,mad3v,64,3.4205,0.000398,82.565,71.252,71.251,71.253,2,yes,82.574;82.556,"mad(refract(x, c.zwz, c.z), c.x, c.y)","dot, sqrt, select ...",68.4
+tput,faceforward,mad3v,128,3.1434,0.000183,37.959,26.646,26.654,26.639,2,yes,37.977;37.941,"mad(faceforward(x, c.zwz, x.yzx), c.x, c.y)","dot, compare, select",26.5
+tput,matmul4,mad4v,64,3.3095,0.000385,79.911,64.162,64.145,64.179,2,yes,79.893;79.929,"mad(mul(float4x4(c, c.yzwx, c.zwxy, c.wxyz), x), 0.25, c.y)","float4x4 * float4: 4 dot4",64.0
+tput,transpose,matmul4,64,3.3094,0.000385,79.920,0.009,-0.047,0.065,2,yes,79.846;79.994,"mad(mul(transpose(float4x4(c, c.yzwx, c.zwxy, c.wxyz)), x), 0.25, c.y)","the same with transpose: free?",
+tput,det3,mad3v,128,3.8350,0.000223,46.529,35.216,35.196,35.237,2,yes,46.519;46.539,"mad(x, c.x, determinant(float3x3(x, c.zwz, c.wzw)) * c.w + c.y)","float3x3 determinant",34.8
+tput,fmod,mad,128,2.6610,0.000155,32.632,28.632,28.637,28.627,2,yes,32.637;32.627,"mad(fmod(x, c.z), c.x, c.y)","fxc: div, frac, mul, select",28.4
+tput,smoothstep,mad,256,3.7421,0.000109,22.923,18.923,18.911,18.935,2,yes,22.911;22.935,"mad(smoothstep(c.z, c.w, x), c.x, c.y)","fxc: add, mul_sat, mad, 2 mul",18.7
+tput,atan,mad,64,2.8898,0.000336,70.243,66.243,66.674,65.811,2,yes,70.674;69.811,"mad(atan(x), c.x, c.y)","fxc: polynomial",64.0
+tput,atan2,mad,64,3.1937,0.000372,77.131,73.131,73.627,72.635,2,yes,77.627;76.635,"mad(atan2(x, c.z), c.x, c.y)","fxc: polynomial + quadrant fixes",71.6
+tput,asin,mul,64,2.0823,0.000242,50.915,46.391,46.264,46.519,2,yes,50.786;51.044,"mad(asin(x * c.z), c.x, c.y)","fxc: polynomial + sqrt",45.1
+tput,acos,mul,128,3.8949,0.000227,47.399,42.875,42.930,42.820,2,yes,47.452;47.345,"mad(acos(x * c.z), c.x, c.y)","fxc: polynomial + sqrt",41.9
+tput,acos4,mul,128,3.6227,0.000211,43.759,39.235,39.184,39.286,2,yes,43.706;43.811,"mad(acosFast4(x * c.z), c.x, c.y)","ShaderFastMathLib acosFast4 (fxc's own acos uses the same polynomial)",38.3
+tput,atan4,mul,128,2.1490,0.000125,25.939,21.415,21.398,21.432,2,yes,25.921;25.957,"mad(atanFast4(x * c.z), c.x, c.y)","ShaderFastMathLib atanFast4: |x| <= 1 only, 1.5e-3 rad off",21.2
+tput,acos1,mul,128,2.4864,0.000145,30.188,25.664,25.623,25.706,2,yes,30.145;30.231,"mad(acosP1(x * c.z), c.x, c.y)","Lagarde acos degree 1 (6.1e-3 rad off)",25.5
+tput,atan5a,mad,128,3.4034,0.000198,41.087,37.087,37.111,37.063,2,yes,41.111;41.063,"mad(atanOP5A(x), c.x, c.y)","Lagarde atan odd degree 5 alternate (1.2e-3 rad)",36.5
+tput,atan2q,mad,128,3.0292,0.000176,36.549,32.549,32.573,32.525,2,yes,36.573;36.525,"mad(atan2Q(x, c.z), c.x, c.y)","Lagarde atan2, first quadrant only (1.2e-3 rad)",31.6
+tput,tan,mul,64,3.3985,0.000396,83.292,78.769,78.136,79.402,2,yes,82.658;83.927,"mad(tan(x * c.z), c.x, c.y)","fxc: sincos + div",77.9
+tput,sincos,add,64,2.2506,0.000262,55.126,47.699,47.779,47.620,2,yes,55.204;55.049,"mad(sin(x) + cos(x), c.x, c.y)","sin and cos of one value",47.8
+tput,cosh,mad,64,2.2568,0.000263,55.183,51.183,51.156,51.210,2,yes,55.156;55.210,"mad(cosh(x), c.x, c.y)","fxc: 2 exp",51.3
+tput,sinh,mad,64,2.2565,0.000263,55.114,51.114,51.053,51.175,2,yes,55.053;55.175,"mad(sinh(x), c.x, c.y)","fxc: 2 exp",51.3
+tput,tanh,mad,64,3.3982,0.000396,82.635,78.635,78.657,78.613,2,yes,82.657;82.613,"mad(tanh(x), c.x, c.y)","fxc: exp, div",78.8
+tput,log10,mad,128,2.2361,0.000130,27.337,23.337,23.348,23.326,2,yes,27.348;27.326,"mad(log10(x), c.x, c.y)","fxc: log2 + mul",23.4
+tput,radians,mad,1024,2.9612,0.000022,4.510,0.510,0.512,0.508,2,yes,4.512;4.508,"mad(radians(x), c.x, c.y)","a mul by a constant (also degrees); ~0 where merged",0.5
+tput,ldexp,sub,128,2.2888,0.000133,27.961,20.543,20.587,20.499,2,yes,28.006;27.915,"mad(ldexp(x, x - c.z), c.x, c.y)","x * exp2(e): exp2 + mul",20.6
+tput,frexp,mad,128,3.3058,0.000192,40.366,36.366,36.358,36.375,2,yes,40.358;40.375,"mad(frexpM(x), c.x, c.y)","mantissa + exponent * 0.01",36.2
+tput,modf,mad,128,2.2769,0.000133,27.648,23.648,23.644,23.652,2,yes,27.644;27.652,"mad(modfS(x), c.x, c.y)","fraction + integer part * 0.5",23.3
+tput,isnan,mad,256,1.7797,0.000052,10.888,6.888,6.883,6.893,2,yes,10.883;10.893,"mad(isnan(x) ? c.z : x, c.x, c.y)","ne + movc (a compiler may drop it)",6.9
+tput,isinf,mad,256,2.5205,0.000073,15.337,11.337,11.348,11.326,2,yes,15.348;15.326,"mad(isinf(x) ? c.z : x, c.x, c.y)","abs, eq + movc",11.4
+tput,isfinite,mad,256,2.5244,0.000073,15.357,11.357,11.363,11.350,2,yes,15.363;15.350,"mad(isfinite(x) ? x : c.z, c.x, c.y)","HLSL isfinite + select",11.3
+tput,mod,mad,128,2.5471,0.000148,31.163,27.163,27.220,27.105,2,yes,31.220;31.105,"mad(x - c.z * floor(x / c.z), c.x, c.y)","GLSL mod (floor-based): div, floor, fma",27.1
+tput,asinh,mad,64,2.2471,0.000262,54.960,50.960,50.962,50.958,2,yes,54.962;54.958,"mad(log(x + sqrt(mad(x, x, 1.0))), c.x, c.y)","GLSL asinh: log(x + sqrt(x x + 1))",51.2
+tput,acosh,mad,64,2.2473,0.000262,54.887,50.887,50.957,50.817,2,yes,54.957;54.817,"mad(log(x + sqrt(mad(x, x, -1.0))), c.x, c.y)","GLSL acosh: log(x + sqrt(x x - 1))",51.1
+tput,atanh,mad,64,2.2851,0.000266,55.516,51.516,51.452,51.580,2,yes,55.452;55.580,"mad(0.5 * log((1.0 + x * c.z) / (1.0 - x * c.z)), c.x, c.y)","GLSL atanh: 0.5 log((1 + x) / (1 - x))",51.6
+tput,any3or,mad,128,2.0471,0.000119,24.900,20.900,20.884,20.916,2,yes,24.884;24.916,"mad((x - c.z != 0.0 || x - c.w != 0.0 || x * c.z - c.w != 0.0) ? x : c.z, c.x, c.y)","3 subs, 3 compares, 2 ors, select",20.8
+tput,all3and,mad,128,2.0466,0.000119,24.894,20.894,20.912,20.875,2,yes,24.912;24.875,"mad((x - c.z != 0.0 && x - c.w != 0.0 && x * c.z - c.w != 0.0) ? x : c.z, c.x, c.y)","all(): 3 subs, 3 compares, 2 ands, select",20.8
+tput,any3abs,mad,128,2.4960,0.000145,30.333,26.333,26.346,26.321,2,yes,30.346;30.321,"mad(abs(x - c.z) + abs(x - c.w) + abs(x * c.z - c.w) != 0.0 ? x : c.z, c.x, c.y)","3 subs, 2 adds of abs, 1 compare, select",26.2
+tput,any3max,mad,128,2.6267,0.000153,31.898,27.898,27.883,27.913,2,yes,31.883;31.913,"mad(max(max(abs(x - c.z), abs(x - c.w)), abs(x * c.z - c.w)) != 0.0 ? x : c.z, c.x, c.y)","3 subs, max3 of abs, 1 compare, select",27.8
+tput,any4or,mad,128,2.4600,0.000143,29.729,25.729,25.716,25.741,2,yes,29.716;29.741,"mad((x - c.z != 0.0 || x - c.w != 0.0 || x * c.z - c.w != 0.0 || x * c.w - c.z != 0.0) ? x : c.z, c.x, c.y)","4 subs, 4 compares, 3 ors, select",25.4
+tput,any4pairs,mad,128,2.5744,0.000150,31.262,27.262,27.236,27.287,2,yes,31.236;31.287,"mad((abs(x - c.z) != -abs(x - c.w) || abs(x * c.z - c.w) != -abs(x * c.w - c.z)) ? x : c.z, c.x, c.y)","4 subs, 2 pair compares, 1 or, select",27.1
+tput,any4max3,mad,128,2.8437,0.000166,34.551,30.551,30.530,30.572,2,yes,34.530;34.572,"mad(max(max(abs(x - c.z), abs(x - c.w)), abs(x * c.z - c.w)) != -abs(x * c.w - c.z) ? x : c.z, c.x, c.y)","4 subs, max3 of abs, 1 compare, select",30.4
+tput,any4abs,mad,128,3.3782,0.000197,40.797,36.797,36.824,36.769,2,yes,40.824;40.769,"mad(abs(x - c.z) + abs(x - c.w) + (abs(x * c.z - c.w) + abs(x * c.w - c.z)) != 0.0 ? x : c.z, c.x, c.y)","4 subs, 3 adds of abs, 1 compare, select",36.7
+tput,f16round,mad,512,3.6615,0.000053,11.195,7.195,7.180,7.209,2,yes,11.180;11.209,"mad(f16tof32(f32tof16(x)), c.x, c.y)","f32tof16 + f16tof32",7.2
+tput,f32tof16,bitor,128,2.2844,0.000133,27.733,20.041,19.966,20.116,2,yes,27.717;27.750,"mad(asfloat(f32tof16(x) + 0x3f800000u), c.x, c.y)","f32tof16 + iadd",20.0
+tput,f16tof32,bitor,512,3.7267,0.000054,11.411,3.719,3.713,3.724,2,yes,11.464;11.358,"mad(f16tof32(asuint(x) & 0x3bffu), c.x, c.y)","iand + f16tof32 (finite halves)",3.3
+tput,degrees,mad,1024,2.9710,0.000022,4.510,0.510,0.519,0.501,2,yes,4.519;4.501,"mad(degrees(x), c.x, c.y)","a mul by a constant, like radians",0.5
+tput,bitcast,mad,1024,2.6190,0.000019,3.984,-0.016,-0.033,0.001,2,yes,3.967;4.001,"mad(asfloat(asint(x)), c.x, c.y)","asint / asfloat: free",0.0
+tput,ixmul,mad,512,2.3636,0.000034,7.214,3.214,3.200,3.228,2,yes,7.200;7.228,"(x ^ asuint(c.y)) * asuint(c.x)","xor + imul (the integer base until 0.7.4)",3.0
+tput,iadd,int,256,2.2436,0.000065,13.620,3.310,3.304,3.317,2,yes,13.612;13.628,"((x + asuint(c.z)) ^ asuint(c.y)) + asuint(c.x)","",3.4
+tput,imul,int,512,3.4455,0.000050,10.399,0.089,0.089,0.088,2,yes,10.398;10.399,"((x * asuint(c.z)) ^ asuint(c.y)) + asuint(c.x)","",0.1
+tput,iand,int,512,3.4752,0.000051,10.545,0.235,0.237,0.233,2,yes,10.546;10.545,"((x & asuint(c.z)) ^ asuint(c.y)) + asuint(c.x)","NVIDIA: LOP3 can merge it with the xor",0.6
+tput,imin,int,256,2.2551,0.000066,13.690,3.380,3.383,3.377,2,yes,13.692;13.689,"(min(x, asuint(c.z)) ^ asuint(c.y)) + asuint(c.x)","umin",3.5
+tput,ishr,int,256,2.4641,0.000072,14.960,4.649,4.642,4.657,2,yes,14.951;14.968,"((x ^ (x >> 13)) ^ asuint(c.y)) + asuint(c.x)","ushr + xor",4.7
+tput,irot,int,256,3.9615,0.000115,23.918,13.607,13.654,13.560,2,yes,23.963;23.872,"(((x << 7) | (x >> 25)) ^ asuint(c.y)) + asuint(c.x)","rotate: shl, shr, or (or one funnel shift / alignbit)",13.6
+tput,popc,iadd,128,2.2780,0.000133,27.774,14.154,14.030,14.277,2,yes,27.643;27.905,"((x + countbits(x)) ^ asuint(c.y)) + asuint(c.x)","countbits",13.9
+tput,fbh,iadd,128,2.4075,0.000140,29.437,15.817,15.837,15.796,2,yes,29.450;29.424,"((x + firstbithigh(x)) ^ asuint(c.y)) + asuint(c.x)","firstbithigh",15.0
+tput,bitrev,int,128,2.2633,0.000132,27.437,17.127,17.332,16.922,2,yes,27.640;27.233,"(reversebits(x) ^ asuint(c.y)) + asuint(c.x)","reversebits",17.1
+tput,fbl,iadd,64,2.2705,0.000264,55.073,41.453,41.397,41.509,2,yes,55.009;55.138,"((x + firstbitlow(x)) ^ asuint(c.y)) + asuint(c.x)","firstbitlow",41.4
+tput,ishl,int,512,3.9041,0.000057,11.912,1.602,1.569,1.635,2,yes,11.877;11.947,"((x ^ (x << 11)) ^ asuint(c.y)) + asuint(c.x)","shl + xor",1.2
+tput,ineg,int,256,2.2280,0.000065,13.520,3.210,3.246,3.174,2,yes,13.555;13.486,"(asuint(-asint(x)) ^ asuint(c.y)) + asuint(c.x)","integer negate",3.4
+tput,iabs,int,256,2.8170,0.000082,17.144,6.834,6.907,6.761,2,yes,17.216;17.073,"(asuint(abs(asint(x))) ^ asuint(c.y)) + asuint(c.x)","integer abs",6.6
+tput,bfe,int,256,3.9613,0.000115,23.916,13.606,13.607,13.605,2,yes,23.916;23.917,"(((x >> 5) & 0xffu) ^ asuint(c.y)) + asuint(c.x)","shr + and: one bitfield extract?",13.8
+tput,xor3,int,256,3.9169,0.000114,23.798,13.488,13.500,13.476,2,yes,23.808;23.788,"((x ^ (x >> 7) ^ (x << 11)) ^ asuint(c.y)) + asuint(c.x)","2 shifts + 2 xors: v_xor3, LOP3",13.5
+tput,or3,int,256,3.9190,0.000114,23.681,13.371,13.382,13.359,2,yes,23.690;23.671,"((x | (x >> 7) | (x << 11)) ^ asuint(c.y)) + asuint(c.x)","2 shifts + 2 ors: v_or3, LOP3",13.4
+tput,andor,int,256,3.9212,0.000114,23.680,13.370,13.365,13.375,2,yes,23.674;23.686,"(((x & (x >> 7)) | (x << 11)) ^ asuint(c.y)) + asuint(c.x)","2 shifts, and, or: v_and_or, LOP3",13.4
+tput,bitsel,int,256,3.9301,0.000114,23.723,13.413,13.427,13.400,2,yes,23.736;23.711,"(((x & (x >> 7)) | (~x & (x << 11))) ^ asuint(c.y)) + asuint(c.x)","bit select (and, not, and, or): v_bfi, LOP3",13.4
+tput,maj3,int,256,4.0212,0.000117,24.277,13.966,13.979,13.954,2,yes,24.287;24.266,"((((x & (x >> 7)) | (x & (x << 11))) | ((x >> 7) & (x << 11))) ^ asuint(c.y)) + asuint(c.x)","majority (3 ands, 2 ors): LOP3",14.0
+tput,iadd3,int,256,2.8990,0.000084,17.505,7.195,7.200,7.190,2,yes,17.508;17.501,"((x + (x >> 7) + (x << 11)) ^ asuint(c.y)) + asuint(c.x)","2 shifts + 2 adds: IADD3, v_add3",6.8
+tput,lshladd,int,256,2.9928,0.000087,18.075,7.765,7.761,7.768,2,yes,18.070;18.080,"(((x << 3) + (x >> 7)) ^ asuint(c.y)) + asuint(c.x)","shl + add: LEA, v_lshl_add",7.6
+tput,shladd5,int,256,1.7890,0.000052,10.800,0.490,0.490,0.490,2,yes,10.798;10.802,"(((x << 2) + x) ^ asuint(c.y)) + asuint(c.x)","fxc: imul x, 5",0.1
+tput,addlshl,int,256,2.8401,0.000083,17.229,6.919,6.932,6.907,2,yes,17.240;17.219,"(((x + (x >> 7)) << 3) ^ asuint(c.y)) + asuint(c.x)","add + shl: v_add_lshl",6.2
+tput,imad,int,256,2.9091,0.000085,17.579,7.269,7.283,7.254,2,yes,17.592;17.566,"((x * asuint(c.z) + (x >> 7)) ^ asuint(c.y)) + asuint(c.x)","imul + add: IMAD",6.8
+tput,icmpsel,int,256,3.1456,0.000092,19.091,8.781,8.678,8.885,2,yes,18.987;19.196,"((x > asuint(c.z) ? x : ~x) ^ asuint(c.y)) + asuint(c.x)","ult, not, movc",8.4
+tput,udiv,int,64,3.0030,0.000350,72.887,62.577,62.645,62.509,2,yes,72.953;72.821,"((x / ((asuint(c.z) >> 24) | 1u)) ^ asuint(c.y)) + asuint(c.x)","unsigned divide (no instruction on most GPUs), plus shr, or",61.1
+tput,umod,int,64,3.0804,0.000359,74.384,64.074,63.993,64.155,2,yes,74.302;74.467,"((x % ((asuint(c.z) >> 24) | 1u)) ^ asuint(c.y)) + asuint(c.x)","unsigned modulo",62.0
+tput,idiv,int,64,3.6464,0.000424,88.064,77.754,77.755,77.752,2,yes,88.063;88.064,"(asuint(asint(x) / (asint(asuint(c.z) >> 24) | 1)) ^ asuint(c.y)) + asuint(c.x)","signed divide",74.1
+tput,imod,int,64,3.7217,0.000433,89.868,79.558,79.625,79.490,2,yes,89.934;89.802,"(asuint(asint(x) % (asint(asuint(c.z) >> 24) | 1)) ^ asuint(c.y)) + asuint(c.x)","signed modulo",76.0
+tput,umodc16,int,512,3.4753,0.000051,10.512,0.202,0.171,0.234,2,yes,10.479;10.545,"((x % 16u) ^ asuint(c.y)) + asuint(c.x)","fxc: and",
+tput,imodc16,int,128,2.7608,0.000161,33.574,23.264,23.239,23.289,2,yes,33.547;33.600,"(asuint(asint(x) % 16) ^ asuint(c.y)) + asuint(c.x)","fxc: and, imax, and, ineg, movc",
+tput,udivc16,int,256,2.8321,0.000082,17.095,6.785,6.775,6.795,2,yes,17.084;17.107,"((x / 16u) ^ asuint(c.y)) + asuint(c.x)","fxc: ushr",
+tput,idivc16,int,128,2.9068,0.000169,35.305,24.995,24.958,25.032,2,yes,35.267;35.343,"(asuint(asint(x) / 16) ^ asuint(c.y)) + asuint(c.x)","fxc: xor, and, imax, ushr, ineg, movc",
+tput,umodc7,int,128,3.0045,0.000175,36.486,26.176,26.243,26.108,2,yes,36.551;36.420,"((x % 7u) ^ asuint(c.y)) + asuint(c.x)","fxc: udiv",
+tput,imodc7,int,64,2.3400,0.000272,56.529,46.219,46.256,46.182,2,yes,56.565;56.493,"(asuint(asint(x) % 7) ^ asuint(c.y)) + asuint(c.x)","fxc: udiv + sign handling",
+tput,udivc7,int,128,2.9171,0.000170,35.426,25.116,25.119,25.114,2,yes,35.427;35.425,"((x / 7u) ^ asuint(c.y)) + asuint(c.x)","fxc: udiv",
+tput,idivc7,int,64,2.3404,0.000272,56.579,46.269,46.556,45.983,2,yes,56.864;56.295,"(asuint(asint(x) / 7) ^ asuint(c.y)) + asuint(c.x)","fxc: udiv + sign handling",
+tput,idivs16,int,128,2.3664,0.000138,28.584,18.274,18.296,18.252,2,yes,28.605;28.564,"(asuint((asint(x) + asint(uint(asint(x) >> 31) >> 28)) >> 4) ^ asuint(c.y)) + asuint(c.x)","x / 16 for any int: add, ishr, ushr, ishr",
+tput,imods16,int,128,2.5617,0.000149,30.952,20.642,20.760,20.524,2,yes,31.069;30.836,"(asuint(asint(x) - ((asint(x) + asint(uint(asint(x) >> 31) >> 28)) & -16)) ^ asuint(c.y)) + asuint(c.x)","x % 16 for any int: add, ishr, ushr, and, sub",
+tput,uhi,int,256,2.8321,0.000082,17.094,6.784,6.785,6.784,2,yes,17.093;17.096,"((x >> 16) ^ asuint(c.y)) + asuint(c.x)","base: x below 65536",
+tput,udivs,uhi,64,3.9177,0.000456,94.453,77.359,77.270,77.447,2,yes,94.364;94.542,"(((x >> 16) / ((asuint(c.z) >> 24) | 1u)) ^ asuint(c.y)) + asuint(c.x)","udiv of a small value",
+tput,umods,uhi,64,3.8997,0.000454,94.636,77.541,77.070,78.013,2,yes,94.163;95.109,"(((x >> 16) % ((asuint(c.z) >> 24) | 1u)) ^ asuint(c.y)) + asuint(c.x)","umod of a small value",
+tput,udivs7,uhi,128,3.3392,0.000194,40.533,23.439,23.440,23.437,2,yes,40.534;40.533,"(((x >> 16) / 7u) ^ asuint(c.y)) + asuint(c.x)","udiv by a constant, small value",
+tput,umods7,uhi,128,3.6704,0.000214,44.548,27.454,27.415,27.492,2,yes,44.508;44.588,"(((x >> 16) % 7u) ^ asuint(c.y)) + asuint(c.x)","umod by a constant, small value",
+tput,udivm7,uhi,256,3.9326,0.000114,23.994,6.900,6.893,6.907,2,yes,23.987;24.002,"((((x >> 16) * 9363u) >> 16) ^ asuint(c.y)) + asuint(c.x)","x / 7 as multiply and shift",
+tput,umodm7,uhi,128,2.0283,0.000118,24.793,7.699,7.696,7.702,2,yes,24.789;24.798,"(((x >> 16) - 7u * (((x >> 16) * 9363u) >> 16)) ^ asuint(c.y)) + asuint(c.x)","x % 7 as multiply and shift",
+tput,udivf7,uhi,64,2.2943,0.000267,55.733,38.638,38.768,38.509,2,yes,55.861;55.604,"(uint(mad(float(x >> 16), 0.14285715, 0.07142857)) ^ asuint(c.y)) + asuint(c.x)","x / 7 through float",
+tput,umodf7,uhi,64,3.3906,0.000395,82.842,65.748,65.514,65.981,2,yes,82.607;83.077,"(uint(float(x >> 16) - 7.0 * floor(mad(float(x >> 16), 0.14285715, 0.07142857))) ^ asuint(c.y)) + asuint(c.x)","x % 7 through float",
+tput,udivvf,uhi,64,2.2557,0.000263,55.194,38.099,38.063,38.136,2,yes,55.156;55.231,"(uint((float(x >> 16) + 0.5) * rcp(float((asuint(c.z) >> 24) | 1u))) ^ asuint(c.y)) + asuint(c.x)","x / d through float, d not constant",
+tput,umodvf,uhi,64,3.3859,0.000394,82.632,65.538,65.548,65.528,2,yes,82.641;82.624,"(uint(float(x >> 16) - float((asuint(c.z) >> 24) | 1u) * floor((float(x >> 16) + 0.5) * rcp(float((asuint(c.z) >> 24) | 1u)))) ^ asuint(c.y)) + asuint(c.x)","x % d through float, d not constant",
+tput,itof,int,256,2.8177,0.000082,17.018,6.708,6.633,6.783,2,yes,16.941;17.094,"(asuint(float(asint(x))) ^ asuint(c.y)) + asuint(c.x)","int -> float conversion",6.9
+tput,utof,int,256,2.8176,0.000082,17.024,6.714,6.795,6.634,2,yes,17.103;16.945,"(asuint(float(x)) ^ asuint(c.y)) + asuint(c.x)","uint -> float conversion",6.9
+tput,unitf,int,256,2.8258,0.000082,17.137,6.827,6.843,6.810,2,yes,17.152;17.122,"(asuint(asfloat((x >> 9) | 0x3f800000u) * 1.5) ^ asuint(c.y)) + asuint(c.x)","uint -> [1, 2) by bits: ushr, or, plus a mul",7.3
+tput,ftou,unitf,128,2.3779,0.000138,28.837,11.700,11.682,11.718,2,yes,28.834;28.840,"(uint(asfloat((x >> 9) | 0x3f800000u) * 4194304.0) ^ asuint(c.y)) + asuint(c.x)","float -> uint conversion",11.2
+tput,ftoitof,mul,128,2.3227,0.000135,28.197,23.673,23.670,23.677,2,yes,28.192;28.202,"mad(float(int(x * c.z) | 1), c.x, c.y)","ftoi, or, itof",23.6
+tput,bitor,mad,512,2.5340,0.000037,7.692,3.692,3.751,3.634,2,yes,7.751;7.634,"mad(asfloat(asuint(x) | 1u), c.x, c.y)","one int op on a float value",3.7
+tput,signbits,sub,256,2.7918,0.000081,16.942,9.524,9.602,9.447,2,yes,17.021;16.864,"mad(asfloat((asuint(x - c.z) & 0x80000000u) | 0x3f800000u), c.x, c.y)","+-1 from the sign bit (1 at +0, like signsel2): and, iadd",9.6
+tput,mad16,mad,1024,2.3645,0.000017,3.614,-0.386,-0.386,-0.386,2,yes,3.614;3.614,"mad(x, (min16float)c.x, (min16float)c.y)","fp16 fma",-0.4
+tput,add16,mad16,512,2.2832,0.000033,6.968,3.355,3.345,3.365,2,yes,6.958;6.978,"mad(x + (min16float)c.z, (min16float)c.x, (min16float)c.y)","",3.4
+tput,mul16,mad16,512,2.2818,0.000033,6.983,3.369,3.364,3.374,2,yes,6.978;6.988,"mad(x * (min16float)c.z, (min16float)c.x, (min16float)c.y)","",3.4
+tput,rcp16,mad16,128,2.2468,0.000131,27.480,23.866,23.873,23.860,2,yes,27.486;27.474,"mad(rcp(x), (min16float)c.x, (min16float)c.y)","",23.9
+tput,sqrt16,mad16,128,2.2467,0.000131,27.452,23.838,23.857,23.819,2,yes,27.471;27.433,"mad(sqrt(x), (min16float)c.x, (min16float)c.y)","",23.7
+tput,exp2_16,mad16,128,2.2523,0.000131,27.510,23.896,23.909,23.883,2,yes,27.522;27.497,"mad(exp2(x), (min16float)c.x, (min16float)c.y)","",23.8
+tput,log2_16,mad16,128,2.2524,0.000131,27.367,23.754,23.816,23.691,2,yes,27.430;27.305,"mad(log2(x), (min16float)c.x, (min16float)c.y)","",23.9
+tput,max16,mad16,512,2.0385,0.000030,6.245,2.631,2.627,2.636,2,yes,6.241;6.249,"mad(max(x, (min16float)c.z), (min16float)c.x, (min16float)c.y)","",2.6
+tput,mad16v3,mad3v,512,3.4263,0.000050,10.405,-0.908,-0.933,-0.883,2,yes,10.391;10.420,"mad(x, (min16float)c.x, (min16float)c.y)","3 fp16 fmas (min16float3)",-0.9
+tput,mix16,mad,256,2.4821,0.000072,15.098,11.098,11.094,11.103,2,yes,15.094;15.103,"mad((float)mad((min16float)x, (min16float)c.z, (min16float)c.w), c.x, c.y)","an fp16 fma between fp32 fmas",11.1
+tput,gsbase,mad,128,2.3965,0.000139,29.104,25.104,25.103,25.105,2,yes,29.103;29.105,"uint gi = (l + uint(x * 64.0)) & 2047u; float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","base: groupshared index, a stand-in value",25.1
+tput,gsbase32,mad,128,2.3872,0.000139,28.978,24.978,24.993,24.963,2,yes,28.993;28.963,"uint gi = (l * 32u + uint(x * 64.0)) & 2047u; float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","base: index with stride 32",24.9
+tput,gsread,gsbase,128,2.8118,0.000164,34.399,5.295,5.302,5.288,2,yes,34.405;34.393,"uint gi = (l + uint(x * 64.0)) & 2047u; float v = GS[gi]; x = mad(x, c.x, c.y + v * 0.01);","groupshared read, neighbouring lanes in neighbouring words",3.9
+tput,gsread32,gsbase32,16,3.7587,0.001750,365.422,336.444,336.056,336.831,2,yes,365.049;365.795,"uint gi = (l * 32u + uint(x * 64.0)) & 2047u; float v = GS[gi]; x = mad(x, c.x, c.y + v * 0.01);","lanes 32 words apart: bank conflicts",344.8
+tput,gsbase4,mad,64,2.1995,0.000256,52.674,48.674,49.285,48.063,2,yes,53.285;52.063,"uint gi = (l + uint(x * 64.0)) & 511u; float4 v = asfloat(((gi + uint4(0, 1, 2, 3)) & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + dot(v, 0.01));","base: float4 index, a stand-in value",47.3
+tput,gsread4,gsbase4,64,2.6302,0.000306,62.632,9.958,8.386,11.529,2,yes,61.672;63.592,"uint gi = (l + uint(x * 64.0)) & 511u; float4 v = GS4[gi]; x = mad(x, c.x, c.y + dot(v, 0.01));","groupshared float4 read, neighbouring lanes in neighbouring float4s",8.9
+tput,gswrite,gsbase,64,1.5844,0.000184,38.453,9.349,9.171,9.528,2,yes,38.274;38.633,"uint gi = (l + uint(x * 64.0)) & 2047u; GS[gi] = x; float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","groupshared write",7.4
+tput,gswrite32,gsbase32,8,2.2495,0.002095,435.267,406.289,402.998,409.580,2,yes,431.991;438.543,"uint gi = (l * 32u + uint(x * 64.0)) & 2047u; GS[gi] = x; float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","bank conflicts",409.3
+tput,gswriteread,gsbase,64,2.2997,0.000268,55.619,26.515,26.264,26.767,2,yes,55.367;55.872,"uint gi = (l + uint(x * 64.0)) & 2047u; GS[gi] = x; float v = GS[gi ^ 1u]; x = mad(x, c.x, c.y + v * 0.01);","write, then read the neighbour's word",25.9
+tput,barrier,gswrite,64,2.3884,0.000278,58.453,20.000,20.151,19.848,2,yes,58.425;58.481,"uint gi = (l + uint(x * 64.0)) & 2047u; GS[gi] = x; GroupMemoryBarrierWithGroupSync(); float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","barrier() after a groupshared write",22.0
+tput,groupbarrier,gswrite,32,3.6836,0.000858,180.004,141.551,143.103,139.998,2,yes,181.378;178.631,"uint gi = (l + uint(x * 64.0)) & 2047u; GS[gi] = x; GroupMemoryBarrier(); float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","groupMemoryBarrier() after a write",143.9
+tput,membarrier,gswrite,16,2.1606,0.001006,211.235,172.782,173.345,172.218,2,yes,211.620;210.851,"uint gi = (l + uint(x * 64.0)) & 2047u; GS[gi] = x; AllMemoryBarrier(); float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","memoryBarrier() after a write",186.0
+tput,atombase,mad,64,1.1483,0.000134,26.629,22.629,23.507,21.751,2,yes,27.507;25.751,"uint o = asuint(x) & 255u; x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","base: the atomic's stand-in",23.5
+tput,aAdd,atombase,128,2.5164,0.000146,28.490,1.861,-0.924,4.646,2,yes,26.583;30.397,"uint o; InterlockedAdd(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicAdd",0.8
+tput,aAdd1,atombase,16,3.1126,0.001449,292.736,266.107,269.192,263.021,2,yes,296.699;288.772,"uint o; InterlockedAdd(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicAdd, 64 threads on one address",250.0
+tput,aAnd,atombase,128,2.5444,0.000148,29.696,3.067,3.612,2.522,2,yes,31.119;28.273,"uint o; InterlockedAnd(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicAnd",0.8
+tput,aAnd1,atombase,8,2.2323,0.002079,425.317,398.688,386.644,410.732,2,yes,414.151;436.483,"uint o; InterlockedAnd(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicAnd, 64 threads on one address",411.1
+tput,aOr,atombase,128,2.5573,0.000149,29.661,3.032,0.885,5.180,2,yes,28.391;30.931,"uint o; InterlockedOr(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicOr",0.8
+tput,aOr1,atombase,8,2.2324,0.002079,436.235,409.606,408.970,410.241,2,yes,436.477;435.992,"uint o; InterlockedOr(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicOr, 64 threads on one address",412.1
+tput,aXor,atombase,128,2.4551,0.000143,28.963,2.334,1.704,2.964,2,yes,29.211;28.715,"uint o; InterlockedXor(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicXor",0.8
+tput,aXor1,atombase,8,2.2326,0.002079,436.303,409.674,408.424,410.924,2,yes,435.931;436.675,"uint o; InterlockedXor(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicXor, 64 threads on one address",411.1
+tput,aMin,atombase,128,2.5902,0.000151,29.664,3.035,3.432,2.639,2,yes,30.939;28.390,"uint o; InterlockedMin(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicMin",0.8
+tput,aMin1,atombase,8,2.2323,0.002079,436.299,409.670,408.848,410.492,2,yes,436.355;436.243,"uint o; InterlockedMin(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicMin, 64 threads on one address",412.3
+tput,aMax,atombase,128,2.4571,0.000143,28.336,1.706,0.522,2.891,2,yes,28.029;28.642,"uint o; InterlockedMax(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicMax",1.7
+tput,aMax1,atombase,8,2.2335,0.002080,436.988,410.359,408.948,411.770,2,yes,436.455;437.521,"uint o; InterlockedMax(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicMax, 64 threads on one address",411.2
+tput,aXchg,atombase,128,2.5946,0.000151,30.325,3.696,3.575,3.817,2,yes,31.082;29.568,"uint o; InterlockedExchange(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicExchange",0.8
+tput,aXchg1,atombase,8,2.2323,0.002079,436.928,410.299,409.291,411.306,2,yes,436.798;437.057,"uint o; InterlockedExchange(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicExchange, 64 threads on one address",411.2
+tput,aCmpXchg,atombase,128,2.9791,0.000173,34.654,8.025,6.391,9.659,2,yes,33.898;35.410,"uint o; InterlockedCompareExchange(GSI[l], asuint(x) & 255u, 7u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicCompareExchange",7.6
+tput,aCmpXchg1,atombase,4,2.2330,0.004159,874.275,847.646,846.347,848.946,2,yes,873.853;874.697,"uint o; InterlockedCompareExchange(GSI[0], asuint(x) & 255u, 7u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicCompareExchange, 64 threads on one address",850.0
+tput,arraybase,mad,128,2.3938,0.000139,29.302,25.302,25.233,25.371,2,yes,29.233;29.371,"uint ai = (uint(x * 64.0) + l) & 15u; float v = asfloat(ai | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","base: array index, a stand-in value",25.3
+tput,arrayread,arraybase,64,2.2459,0.000261,55.039,25.737,25.820,25.653,2,yes,55.053;55.025,"uint ai = (uint(x * 64.0) + l) & 15u; float v = A[ai]; x = mad(x, c.x, c.y + v * 0.01);","float A[16][i], i differs per lane",25.5
+tput,arraywrite,arraybase,2,2.1075,0.007851,1651.224,1621.921,1627.691,1616.151,2,yes,1656.924;1645.523,"uint ai = (uint(x * 64.0) + l) & 15u; A[ai] = x; float v = A[ai ^ 1u]; x = mad(x, c.x, c.y + v * 0.01);","A[i] = x, then a read",1081.6
+tput,constarray,arraybase,8,2.2407,0.002087,438.496,409.194,409.353,409.035,2,yes,438.586;438.406,"uint ai = (uint(x * 64.0) + l) & 15u; float v = K[ai]; x = mad(x, c.x, c.y + v * 0.01);","static const float K[16][i]",410.9
+tput,selectboth,mad,16,2.2326,0.001040,218.463,214.463,214.052,214.874,2,yes,218.052;218.874,"bool sel = ((asuint(c.w) ^ g) & 1u) != 0; float v = sel ? sin(sin(sin(sin(x)))) : cos(cos(cos(cos(x)))); x = mad(v, c.x, c.y);","4 sin and 4 cos computed, one result picked",214.9
+tput,branchuni,mad,32,2.2870,0.000532,112.042,108.042,107.951,108.132,2,yes,111.951;112.132,"bool sel = ((asuint(c.w) ^ g) & 1u) != 0; float v; [branch] if (sel) v = sin(sin(sin(sin(x)))); else v = cos(cos(cos(cos(x)))); x = mad(v, c.x, c.y);","a branch, one side per group",107.0
+tput,branchdiv,mad,16,2.2810,0.001062,223.448,219.448,219.239,219.658,2,yes,223.239;223.658,"bool sel = ((asuint(c.w) ^ l) & 1u) != 0; float v; [branch] if (sel) v = sin(sin(sin(sin(x)))); else v = cos(cos(cos(cos(x)))); x = mad(v, c.x, c.y);","a branch, both sides in every group",218.0
+tput,int,mad,256,1.6998,0.000049,10.310,6.310,6.309,6.312,2,yes,10.309;10.312,"(x ^ asuint(c.y)) + asuint(c.x)","integer xor + add, alone",6.3
+tput,rcp1,mad,128,2.2443,0.000131,27.352,23.352,23.404,23.300,2,yes,27.404;27.300,"rcp(x + c.x)","add + rcp, alone",23.4
+tput,minmax1,mad,512,2.2945,0.000033,6.932,2.932,2.961,2.903,2,yes,6.961;6.903,"max(min(x, c.z), c.w)","min + max, alone",3.0
+tput,cvt1,mad,512,2.3053,0.000034,6.955,2.955,2.943,2.967,2,yes,6.943;6.967,"asuint(float(x) * 0.7)","uint -> float + mul, alone",3.0
+tput,half1,mad,1024,2.3814,0.000017,3.614,-0.386,-0.391,-0.381,2,yes,3.609;3.619,"mad(x, (min16float)c.x, (min16float)c.y)","fp16 fma, alone",-0.2
+tput,fma+fma,mad,1024,2.6324,0.000019,4.003,0.003,0.000,0.005,2,yes,4.000;4.005,"mad(x, c.x, c.y)","control: the same fma on both halves",
+tput,fma+int,int,1024,3.9533,0.000029,6.007,-4.303,-4.306,-4.300,2,yes,6.003;6.012,"mad(x, c.x, c.y)","fma beside integer ops",
+tput,fma+rcp,rcp1,256,2.2591,0.000066,13.697,-13.654,-13.636,-13.673,2,yes,13.768;13.627,"mad(x, c.x, c.y)","fma beside the transcendental unit",
+tput,fma+minmax,minmax1,512,2.4558,0.000036,7.416,0.484,0.459,0.509,2,yes,7.419;7.412,"mad(x, c.x, c.y)","fma beside min / max",
+tput,fma+cvt,cvt1,1024,3.8061,0.000028,5.774,-1.181,-1.196,-1.167,2,yes,5.747;5.801,"mad(x, c.x, c.y)","fma beside conversions",
+tput,fma+half,half1,1024,2.8918,0.000021,4.389,0.775,0.781,0.769,2,yes,4.390;4.388,"mad(x, c.x, c.y)","fp32 fma beside fp16 fma",
+tput,fma4+rcp,rcp1,1024,2.8963,0.000034,7.031,-20.321,-20.335,-20.307,2,yes,7.069;6.993,"mad(x, c.x, c.y)","4 fmas beside 1 rcp (VLIW5: one bundle)",
+tput,ilp1,mad,4096,2.4588,0.000036,7.475,3.475,3.498,3.451,2,yes,7.498;7.451,"mad(x, c.x, c.y)","1 chain per thread",3.5
+tput,ilp2,mad,4096,3.6060,0.000026,5.482,1.482,1.491,1.473,2,yes,5.491;5.473,"mad(x, c.x, c.y)","2 chains per thread",1.4
+tput,ilp3,mad,2048,2.2897,0.000022,4.668,0.668,0.678,0.658,2,yes,4.678;4.658,"mad(x, c.x, c.y)","3 chains per thread",0.6
+tput,ilp4,mad,2048,2.9672,0.000022,4.536,0.536,0.530,0.542,2,yes,4.530;4.542,"mad(x, c.x, c.y)","4 chains per thread",0.5
+tput,ilp5,mad,2048,3.5605,0.000021,4.344,0.344,0.343,0.345,2,yes,4.343;4.345,"mad(x, c.x, c.y)","5 chains per thread",0.3
+tput,ilp6,mad,1024,2.2730,0.000022,4.622,0.622,0.626,0.618,2,yes,4.626;4.618,"mad(x, c.x, c.y)","6 chains per thread",0.6
+tput,sqmax-od,mad,256,1.9509,0.000057,11.898,7.898,7.904,7.893,2,yes,11.904;11.893,"mad(max(x * x, x), c.x, c.y)","fxc /Od: the step as written",7.9
+tput,scale2-od,sqmax-od,256,1.9491,0.000057,11.911,0.013,-0.004,0.031,2,yes,11.899;11.924,"mad(max(x * x * 2.0, x), c.x, c.y)","fxc /Od: the step as written",-0.0
+tput,scale4-od,sqmax-od,512,3.8970,0.000057,11.818,-0.081,-0.035,-0.126,2,yes,11.868;11.767,"mad(max(x * x * 4.0, x), c.x, c.y)","fxc /Od: the step as written",-0.1
+tput,sign-od,sub,128,2.1174,0.000123,25.559,18.142,18.131,18.152,2,yes,25.550;25.569,"mad(sign(x - c.z), c.x, c.y)","fxc /Od: the step as written",18.0
+tput,clamp-od,mad,256,1.9792,0.000058,11.949,7.949,7.954,7.945,2,yes,11.954;11.945,"mad(clamp(x, c.z, c.w), c.x, c.y)","fxc /Od: the step as written",7.9
+tput,lerp-od,mad,512,3.9359,0.000057,11.883,7.883,7.881,7.885,2,yes,11.881;11.885,"mad(lerp(c.z, x, c.w), c.x, c.y)","fxc /Od: the step as written",7.5
+tput,smoothstep-od,mad,256,3.9338,0.000114,23.741,19.741,19.743,19.738,2,yes,23.743;23.738,"mad(smoothstep(c.z, c.w, x), c.x, c.y)","fxc /Od: the step as written",19.7
+tput,fmod-od,mad,128,2.9040,0.000169,35.225,31.225,31.223,31.227,2,yes,35.223;35.227,"mad(fmod(x, c.z), c.x, c.y)","fxc /Od: the step as written",31.0
+tput,atan2-od,mad,64,3.5880,0.000418,86.656,82.656,82.604,82.708,2,yes,86.604;86.708,"mad(atan2(x, c.z), c.x, c.y)","fxc /Od: the step as written",80.1
+tput,shladd5-od,int,512,3.5914,0.000052,10.829,0.519,0.510,0.527,2,yes,10.819;10.839,"(((x << 2) + x) ^ asuint(c.y)) + asuint(c.x)","fxc /Od: the step as written",0.1
+tput,irot-od,int,256,2.8383,0.000083,17.137,6.826,6.818,6.835,2,yes,17.127;17.146,"(((x << 7) | (x >> 25)) ^ asuint(c.y)) + asuint(c.x)","fxc /Od: the step as written",6.9
+dep,mad,,4096,2.4592,0.000036,4.000,4.000,4.000,4.000,2,yes,4.000;4.000,"mad(x, c.x, c.y)","reference: one fma per step",
+dep,add,mad,4096,3.6083,0.000053,5.798,1.798,1.831,1.766,2,yes,5.831;5.766,"mad(x + c.z, c.x, c.y)","",
+dep,sub,mad,4096,3.6087,0.000053,5.796,1.796,1.766,1.827,2,yes,5.766;5.827,"mad(c.z - x, c.x, c.y)","",
+dep,mul,mad,4096,3.5843,0.000052,5.814,1.814,1.821,1.807,2,yes,5.821;5.807,"mad(x * c.z, c.x, c.y)","~0 where the driver merges it: x * (c.z * c.x)",
+dep,fma1,,8192,2.4142,0.000018,1.950,1.950,1.960,1.939,2,yes,1.960;1.939,"mad(x, x, c.x)","one fma, one constant: the fp32 score where it is faster",
+dep,madsatu,mad,4096,2.4703,0.000036,3.998,-0.002,-0.007,0.003,2,yes,3.993;4.003,"saturate(mad(x, c.x, c.y))","base for the literal tests: two uniforms",
+dep,madlit,madsatu,8192,3.1997,0.000023,2.610,-1.389,-1.383,-1.394,2,yes,2.611;2.609,"saturate(mad(x, k + 1.5, -0.5 - k * 0.1))","two literals: a v_mov on GCN?",
+dep,madlit1,madsatu,8192,2.4282,0.000018,1.966,-2.032,-2.025,-2.039,2,yes,1.968;1.964,"saturate(mad(x, k + 1.5, c.y))","a literal and a uniform",
+dep,madinl,madsatu,8192,2.4565,0.000018,1.985,-2.013,-2.015,-2.011,2,yes,1.979;1.992,"saturate(mad(x, 2.0, -0.5))","inline constants: free to encode on AMD",
+dep,mad2,mad,1024,3.0779,0.000179,19.868,15.868,15.790,15.946,2,yes,19.790;19.946,"mad(mad(x, c.z, c.w), c.x, c.y)","a second mad",
+dep,min,mad,2048,1.8269,0.000053,5.872,1.872,1.906,1.838,2,yes,5.906;5.838,"mad(min(x, c.z), c.x, c.y)","",
+dep,max,mad,4096,3.6485,0.000053,5.858,1.858,1.844,1.872,2,yes,5.844;5.872,"mad(max(x, c.z), c.x, c.y)","",
+dep,neg,mad,4096,2.4530,0.000036,3.999,-0.001,-0.002,0.000,2,yes,3.998;4.000,"mad(-x, c.x, c.y)","source modifier",
+dep,abs,mad,4096,2.4547,0.000036,3.995,-0.005,0.001,-0.011,2,yes,4.001;3.989,"mad(abs(x), c.x, c.y)","source modifier",
+dep,negabs,mad,4096,2.4586,0.000036,4.005,0.005,0.007,0.002,2,yes,4.007;4.002,"mad(-abs(x), c.x, c.y)","source modifiers",
+dep,saturate,mad,4096,2.4850,0.000036,4.008,0.008,0.016,0.000,2,yes,4.016;4.000,"mad(saturate(x), c.x, c.y)","output modifier of the previous mad",
+dep,clamp,mad,1024,3.0962,0.000180,20.138,16.138,16.157,16.119,2,yes,20.157;20.119,"mad(clamp(x, c.z, c.w), c.x, c.y)","AMD: v_med3",
+dep,floor,mad,1024,2.2619,0.000132,14.724,10.724,10.758,10.691,2,yes,14.758;14.691,"mad(floor(x), c.x, c.y)","",
+dep,ceil,mad,1024,2.2618,0.000132,14.715,10.715,10.721,10.710,2,yes,14.721;14.710,"mad(ceil(x), c.x, c.y)","",
+dep,round,mad,1024,2.2618,0.000132,14.604,10.604,10.723,10.486,2,yes,14.723;14.486,"mad(round(x), c.x, c.y)","",
+dep,trunc,mad,1024,2.2795,0.000133,14.736,10.736,10.733,10.739,2,yes,14.733;14.739,"mad(trunc(x), c.x, c.y)","round toward zero (fxc: round_z)",
+dep,frac,mad,1024,2.2935,0.000134,14.811,10.811,10.810,10.813,2,yes,14.810;14.813,"mad(frac(x), c.x, c.y)","",
+dep,sign,sub,1024,2.3260,0.000135,14.940,9.143,9.193,9.094,2,yes,14.958;14.921,"mad(sign(x - c.z), c.x, c.y)","sign of a difference",
+dep,step,mad,4096,3.6597,0.000053,5.876,1.876,1.878,1.875,2,yes,5.878;5.875,"mad(step(c.z, x), c.x, c.y)","",
+dep,select,mad,1024,2.8451,0.000166,18.531,14.531,14.512,14.550,2,yes,18.512;18.550,"mad(x < c.z ? c.w : x, c.x, c.y)","compare + cndmask",
+dep,lerp,mad,1024,3.0873,0.000180,20.049,16.049,16.035,16.063,2,yes,20.035;20.063,"mad(lerp(c.z, x, c.w), c.x, c.y)","",
+dep,rcp,mad,1024,2.2618,0.000132,14.745,10.745,10.758,10.732,2,yes,14.758;14.732,"mad(rcp(x), c.x, c.y)","",
+dep,div,mad,1024,2.2721,0.000132,14.782,10.782,10.789,10.775,2,yes,14.789;14.775,"mad(c.z / x, c.x, c.y)","c / x",
+dep,divxy,add,1024,2.2819,0.000133,14.857,9.058,9.026,9.090,2,yes,14.857;14.856,"mad(x / (x + c.z), c.x, c.y)","x / y",
+dep,sqrt,mad,1024,2.2616,0.000132,14.712,10.712,10.718,10.705,2,yes,14.718;14.705,"mad(sqrt(x), c.x, c.y)","",
+dep,rsqrt,mad,1024,2.2620,0.000132,14.717,10.717,10.724,10.709,2,yes,14.724;14.709,"mad(rsqrt(x), c.x, c.y)","",
+dep,exp2,mad,1024,2.2621,0.000132,14.715,10.715,10.741,10.688,2,yes,14.741;14.688,"mad(exp2(x), c.x, c.y)","",
+dep,rsqrtnr0,mad,2048,2.4663,0.000072,7.927,3.927,3.916,3.938,2,yes,7.916;7.938,"mad(asfloat(0x5F3759DFu - (asuint(x) >> 1)), c.x, c.y)","rsqrt guess, no NR step (3.4% off): shift, int sub",
+dep,rsqrtnr1,mad,1024,2.1083,0.000123,13.557,9.557,9.481,9.633,2,yes,13.481;13.633,"mad(rsqrtNR1(x), c.x, c.y)","rsqrt guess + 1 NR step (0.18% off)",
+dep,rcpnr0,mad,4096,3.6413,0.000053,5.886,1.886,1.878,1.894,2,yes,5.878;5.894,"mad(asfloat(0x7EF311C2u - asuint(x)), c.x, c.y)","rcp guess, no NR step (5% off): int sub",
+dep,rcpnr1,mad,2048,3.0795,0.000090,10.011,6.011,6.014,6.008,2,yes,10.014;10.008,"mad(rcpNR1(x), c.x, c.y)","rcp guess + 1 NR step (0.26% off)",
+dep,sqrtnr0,mad,4096,3.7354,0.000054,6.042,2.042,2.020,2.065,2,yes,6.020;6.065,"mad(asfloat(0x1FBD1DF5u + (asuint(x) >> 1)), c.x, c.y)","sqrt guess, no NR step (4.5% off): shift, int add",
+dep,pow2floor,mad,4096,3.7271,0.000054,6.021,2.021,2.036,2.006,2,yes,6.036;6.006,"mad(asfloat(asuint(x) & 0x7F800000u), c.x, c.y)","exp2(floor(log2(x))) from the bits: one and (exact)",
+dep,exp2floor,mad,512,3.4005,0.000396,44.147,40.147,40.207,40.086,2,yes,44.207;44.086,"mad(exp2(floor(log2(x))), c.x, c.y)","the same written out",
+dep,pow2ceil,mad,2048,2.4404,0.000071,7.879,3.879,3.870,3.889,2,yes,7.870;7.889,"mad(asfloat((asuint(x) + 0x007FFFFFu) & 0x7F800000u), c.x, c.y)","exp2(ceil(log2(x))) from the bits: add, and (exact)",
+dep,exp2ceil,mad,512,3.4181,0.000398,44.245,40.245,40.236,40.255,2,yes,44.236;44.255,"mad(exp2(ceil(log2(x))), c.x, c.y)","the same written out",
+dep,log2,mad,1024,2.2623,0.000132,14.722,10.722,10.718,10.726,2,yes,14.718;14.726,"mad(log2(x), c.x, c.y)","",
+dep,exp,mad,1024,2.2828,0.000133,14.869,10.869,10.855,10.884,2,yes,14.855;14.884,"mad(exp(x), c.x, c.y)","fxc: mul + exp2",
+dep,log,mad,1024,2.2777,0.000133,14.837,10.837,10.831,10.844,2,yes,14.831;14.844,"mad(log(x), c.x, c.y)","fxc: log2 + mul",
+dep,pow,mad,512,2.2634,0.000263,29.448,25.448,25.483,25.412,2,yes,29.483;29.412,"mad(pow(x, c.z), c.x, c.y)","fxc: log2, mul, exp2",
+dep,sin,mad,1024,2.2839,0.000133,14.857,10.857,10.862,10.851,2,yes,14.862;14.851,"mad(sin(x), c.x, c.y)","",
+dep,cos,mad,1024,2.2839,0.000133,14.883,10.883,10.873,10.892,2,yes,14.873;14.892,"mad(cos(x), c.x, c.y)","",
+dep,sqmax,mad,2048,2.4919,0.000073,8.019,4.019,4.009,4.030,2,yes,8.009;8.030,"mad(max(x * x, x), c.x, c.y)","base for the scale tests",
+dep,scale2,sqmax,1024,1.4886,0.000087,9.583,1.564,1.578,1.550,2,yes,9.587;9.580,"mad(max(x * x * 2.0, x), c.x, c.y)","fxc writes * 2 as x + x (here dp2): what D3D gets",
+dep,scalehalf,sqmax,2048,2.4819,0.000072,7.985,-0.034,0.022,-0.090,2,yes,8.031;7.939,"mad(max(x * x * 0.5, x), c.x, c.y)","AMD: output modifier, ~0",
+dep,scale4,sqmax,2048,2.5011,0.000073,8.031,0.012,0.027,-0.003,2,yes,8.035;8.026,"mad(max(x * x * 4.0, x), c.x, c.y)","AMD: output modifier, ~0",
+dep,scale8,sqmax,2048,2.4924,0.000073,8.001,-0.019,-0.032,-0.005,2,yes,7.977;8.025,"mad(max(x * x * 8.0, x), c.x, c.y)","DX9 _x8; NVIDIA FMUL .M8?",
+dep,scale0.25,sqmax,2048,2.4879,0.000072,8.032,0.013,0.019,0.007,2,yes,8.028;8.036,"mad(max(x * x * 0.25, x), c.x, c.y)","DX9 _d4; NVIDIA FMUL .D4?",
+dep,scale0.125,sqmax,2048,2.4923,0.000073,8.001,-0.018,-0.014,-0.021,2,yes,7.994;8.008,"mad(max(x * x * 0.125, x), c.x, c.y)","DX9 _d8",
+dep,scale3,sqmax,2048,2.9472,0.000086,9.505,1.486,1.474,1.498,2,yes,9.482;9.528,"mad(max(x * x * 3.0, x), c.x, c.y)","control: a full multiply",
+dep,mulxx,mad,4096,3.7125,0.000054,5.979,1.979,1.986,1.971,2,yes,5.986;5.971,"mad(x * x, c.x, c.y)","a multiply no driver can merge",
+dep,scale16,sqmax,2048,2.9709,0.000086,9.540,1.521,1.524,1.517,2,yes,9.533;9.547,"mad(max(x * x * 16.0, x), c.x, c.y)","beyond x8",
+dep,scale0.0625,sqmax,2048,2.9651,0.000086,9.511,1.492,1.520,1.464,2,yes,9.529;9.494,"mad(max(x * x * 0.0625, x), c.x, c.y)","beyond /8",
+dep,scaleneg4,sqmax,2048,2.9537,0.000086,9.479,1.460,1.426,1.493,2,yes,9.435;9.523,"mad(max(x * x * -4.0, x), c.x, c.y)","a negative scale",
+dep,scaleneg0.5,sqmax,2048,2.9373,0.000085,9.525,1.506,1.517,1.495,2,yes,9.526;9.524,"mad(max(x * x * -0.5, x), c.x, c.y)","a negative scale",
+dep,scaleneg8,sqmax,2048,2.9572,0.000086,9.543,1.524,1.544,1.503,2,yes,9.553;9.533,"mad(max(x * x * -8.0, x), c.x, c.y)","a negative scale",
+dep,fmamax,mad,2048,2.4834,0.000072,7.980,3.980,4.022,3.939,2,yes,8.022;7.939,"mad(max(mad(x, x, x), x), c.x, c.y)","base for the fma scale tests",
+dep,fmascale4,fmamax,2048,2.9671,0.000086,9.522,1.541,1.484,1.599,2,yes,9.506;9.538,"mad(max(mad(x, x, x) * 4.0, x), c.x, c.y)","AMD: omod on v_fma",
+dep,fmascale0.25,fmamax,2048,2.9664,0.000086,9.522,1.542,1.503,1.581,2,yes,9.525;9.520,"mad(max(mad(x, x, x) * 0.25, x), c.x, c.y)","not an AMD scale",
+dep,fmascale3,fmamax,2048,2.9676,0.000086,9.530,1.550,1.511,1.588,2,yes,9.533;9.527,"mad(max(mad(x, x, x) * 3.0, x), c.x, c.y)","control",
+dep,addmax,mad,2048,2.4691,0.000072,7.915,3.915,3.923,3.906,2,yes,7.923;7.906,"mad(max(x + abs(x), x), c.x, c.y)","base for the add scale tests",
+dep,addscale4,addmax,2048,2.8992,0.000084,9.354,1.439,1.379,1.500,2,yes,9.303;9.406,"mad(max((x + abs(x)) * 4.0, x), c.x, c.y)","AMD: omod on v_add",
+dep,addscale3,addmax,2048,2.9157,0.000085,9.411,1.496,1.494,1.498,2,yes,9.417;9.405,"mad(max((x + abs(x)) * 3.0, x), c.x, c.y)","control",
+dep,max3,max,1024,3.0984,0.000180,20.143,14.285,14.271,14.299,2,yes,20.115;20.171,"mad(max(max(x, c.z), c.w), c.x, c.y)","AMD: v_max3, ~0",
+dep,minmax,max,1024,3.0961,0.000180,20.135,14.277,14.275,14.279,2,yes,20.119;20.152,"mad(min(max(x, c.z), c.w), c.x, c.y)","AMD: v_minmax / v_med3, ~0",
+dep,contract,mad,1024,3.0756,0.000179,19.981,15.981,15.978,15.983,2,yes,19.978;19.983,"mad(x * c.z + c.w, c.x, c.y)","mul + add: one fma like mad2?",
+dep,satmad,mad2,1024,3.0989,0.000180,20.033,0.165,0.204,0.126,2,yes,19.993;20.073,"mad(saturate(mad(x, c.z, c.w)), c.x, c.y)","saturate as output modifier, ~0",
+dep,signsat,sub,2048,3.6023,0.000105,11.574,5.778,5.865,5.690,2,yes,11.630;11.517,"mad(saturate((x - c.z) * 1e38) - saturate((x - c.z) * -1e38), c.x, c.y)","exact sign: mul_sat + add",
+dep,signmad,sub,2048,3.1779,0.000092,10.205,4.409,4.395,4.422,2,yes,10.161;10.249,"mad(mad(saturate(mad(x - c.z, 1e38, 0.5)), 2.0, -1.0), c.x, c.y)","exact sign: mad_sat + mad",
+dep,signclamp,sub,2048,3.6550,0.000106,11.812,6.015,6.061,5.970,2,yes,11.826;11.797,"mad(clamp((x - c.z) * 1e38, -1.0, 1.0), c.x, c.y)","exact sign: mul, max, min",
+dep,signsel,sub,2048,4.0192,0.000117,12.905,7.109,7.144,7.074,2,yes,12.909;12.900,"mad((x - c.z) > 0.0 ? 1.0 : ((x - c.z) < 0.0 ? -1.0 : 0.0), c.x, c.y)","exact sign: lt, lt, and, movc",
+dep,signsel2,sub,2048,2.3331,0.000068,7.485,1.688,1.707,1.670,2,yes,7.472;7.497,"mad((x - c.z) >= 0.0 ? 1.0 : -1.0, c.x, c.y)","not sign (1 at 0): ge, movc",
+dep,roundadd,mad,2048,2.3795,0.000069,7.696,3.696,3.702,3.690,2,yes,7.702;7.690,"mad(roundAdd(x), c.x, c.y)","round: (x + 1.5 * 2^23) - 1.5 * 2^23, precise",
+dep,flooradd,mad,1024,2.0452,0.000119,13.247,9.247,9.260,9.235,2,yes,13.260;13.235,"mad(floorAdd(x), c.x, c.y)","floor: r - saturate((r - x) * 1e38), precise",
+dep,fracadd,mad,2048,4.0088,0.000117,12.956,8.956,9.038,8.874,2,yes,13.038;12.874,"mad(fracAdd(x), c.x, c.y)","frac: d + saturate(d * -1e38), d = x - r, precise",
+dep,mad2v,mad,4096,3.8440,0.000056,6.175,2.175,2.177,2.172,2,yes,6.177;6.172,"mad(x, c.x, c.y)","2 fmas (float2)",
+dep,mad3v,mad,2048,2.2987,0.000067,7.403,3.403,3.391,3.416,2,yes,7.391;7.416,"mad(x, c.x, c.y)","3 fmas (float3)",
+dep,mad4v,mad,2048,2.9843,0.000087,9.649,5.649,5.668,5.630,2,yes,9.668;9.630,"mad(x, c.x, c.y)","4 fmas (float4)",
+dep,dot2,mad2v,2048,2.6918,0.000078,8.689,2.515,2.517,2.513,2,yes,8.694;8.685,"mad(x.yx, dot(x, c.zw), c.y)","dot2: mul + fma",
+dep,dot3,mad3v,2048,3.8113,0.000111,12.248,4.844,4.849,4.839,2,yes,12.240;12.255,"mad(x.yzx, dot(x, c.zwz), c.y)","dot3: mul + 2 fma",
+dep,dot4,mad4v,1024,2.4657,0.000144,15.766,6.117,6.249,5.984,2,yes,15.917;15.614,"mad(x.yzwx, dot(x, c.zwzw), c.y)","dot4: mul + 3 fma",
+dep,cross,mad3v,512,2.0473,0.000238,26.145,18.741,18.835,18.648,2,yes,26.226;26.064,"mad(cross(x, c.zwy), c.x, c.y)","cross: 3 mul + 3 fma",
+dep,normalize,mad3v,1024,2.9138,0.000170,18.724,11.321,11.353,11.288,2,yes,18.744;18.705,"mad(normalize(x), c.x, c.y)","dot3, rsqrt, 3 mul",
+dep,length,mad3v,1024,3.6322,0.000211,23.336,15.933,15.770,16.096,2,yes,23.160;23.513,"mad(x.yzx, c.x, c.y) - length(x) * c.z","dot3, sqrt, plus one fma",
+dep,distance,mad3v,512,2.5058,0.000292,32.355,24.951,25.016,24.886,2,yes,32.407;32.303,"mad(x.yzx, c.x, c.y) - distance(x, c.zwz) * c.z","3 sub, dot3, sqrt, plus one fma",
+dep,reflect,mad3v,512,2.1294,0.000248,27.362,19.959,19.942,19.976,2,yes,27.333;27.392,"mad(reflect(x, c.zwz), c.x, c.y)","i - 2 * dot(i, n) * n",
+dep,refract,mad3v,512,3.4111,0.000397,43.817,36.414,36.171,36.656,2,yes,43.562;44.072,"mad(refract(x, c.zwz, c.z), c.x, c.y)","dot, sqrt, select ...",
+dep,faceforward,mad3v,512,2.0511,0.000239,26.340,18.937,18.887,18.986,2,yes,26.278;26.402,"mad(faceforward(x, c.zwz, x.yzx), c.x, c.y)","dot, compare, select",
+dep,matmul4,mad4v,512,3.5969,0.000419,46.228,36.579,36.477,36.681,2,yes,46.145;46.311,"mad(mul(float4x4(c, c.yzwx, c.zwxy, c.wxyz), x), 0.25, c.y)","float4x4 * float4: 4 dot4",
+dep,transpose,matmul4,512,3.5881,0.000418,46.113,-0.115,-0.025,-0.205,2,yes,46.120;46.107,"mad(mul(transpose(float4x4(c, c.yzwx, c.zwxy, c.wxyz)), x), 0.25, c.y)","the same with transpose: free?",
+dep,det3,mad3v,1024,3.5805,0.000208,23.103,15.700,15.733,15.667,2,yes,23.123;23.083,"mad(x, c.x, determinant(float3x3(x, c.zwz, c.wzw)) * c.w + c.y)","float3x3 determinant",
+dep,fmod,mad,1024,2.6666,0.000155,17.222,13.222,13.206,13.239,2,yes,17.206;17.239,"mad(fmod(x, c.z), c.x, c.y)","fxc: div, frac, mul, select",
+dep,smoothstep,mad,1024,2.3644,0.000138,15.265,11.265,11.266,11.265,2,yes,15.266;15.265,"mad(smoothstep(c.z, c.w, x), c.x, c.y)","fxc: add, mul_sat, mad, 2 mul",
+dep,atan,mad,512,2.9158,0.000339,37.648,33.648,33.562,33.733,2,yes,37.562;37.733,"mad(atan(x), c.x, c.y)","fxc: polynomial",
+dep,atan2,mad,512,3.4081,0.000397,43.764,39.764,39.482,40.047,2,yes,43.482;44.047,"mad(atan2(x, c.z), c.x, c.y)","fxc: polynomial + quadrant fixes",
+dep,asin,mul,512,2.2518,0.000262,29.324,23.510,23.405,23.614,2,yes,29.226;29.422,"mad(asin(x * c.z), c.x, c.y)","fxc: polynomial + sqrt",
+dep,acos,mul,512,2.1231,0.000247,27.441,21.627,21.620,21.635,2,yes,27.441;27.442,"mad(acos(x * c.z), c.x, c.y)","fxc: polynomial + sqrt",
+dep,acos4,mul,1024,3.9505,0.000230,25.410,19.596,19.590,19.603,2,yes,25.410;25.410,"mad(acosFast4(x * c.z), c.x, c.y)","ShaderFastMathLib acosFast4 (fxc's own acos uses the same polynomial)",
+dep,atan4,mul,1024,2.3754,0.000138,15.281,9.467,9.467,9.466,2,yes,15.288;15.274,"mad(atanFast4(x * c.z), c.x, c.y)","ShaderFastMathLib atanFast4: |x| <= 1 only, 1.5e-3 rad off",
+dep,acos1,mul,1024,2.7532,0.000160,17.775,11.961,11.951,11.971,2,yes,17.772;17.778,"mad(acosP1(x * c.z), c.x, c.y)","Lagarde acos degree 1 (6.1e-3 rad off)",
+dep,atan5a,mad,1024,3.6696,0.000214,23.555,19.555,19.573,19.537,2,yes,23.573;23.537,"mad(atanOP5A(x), c.x, c.y)","Lagarde atan odd degree 5 alternate (1.2e-3 rad)",
+dep,atan2q,mad,1024,3.2450,0.000189,21.026,17.026,16.975,17.076,2,yes,20.975;21.076,"mad(atan2Q(x, c.z), c.x, c.y)","Lagarde atan2, first quadrant only (1.2e-3 rad)",
+dep,tan,mul,512,3.4317,0.000400,44.103,38.289,37.947,38.631,2,yes,43.768;44.439,"mad(tan(x * c.z), c.x, c.y)","fxc: sincos + div",
+dep,sincos,add,512,2.3173,0.000270,29.960,24.162,24.185,24.138,2,yes,30.016;29.904,"mad(sin(x) + cos(x), c.x, c.y)","sin and cos of one value",
+dep,cosh,mad,512,2.2837,0.000266,29.645,25.645,25.636,25.653,2,yes,29.636;29.653,"mad(cosh(x), c.x, c.y)","fxc: 2 exp",
+dep,sinh,mad,512,2.2790,0.000265,29.497,25.497,25.358,25.636,2,yes,29.358;29.636,"mad(sinh(x), c.x, c.y)","fxc: 2 exp",
+dep,tanh,mad,512,3.4292,0.000399,44.288,40.288,40.321,40.255,2,yes,44.321;44.255,"mad(tanh(x), c.x, c.y)","fxc: exp, div",
+dep,log10,mad,1024,2.2858,0.000133,14.872,10.872,10.869,10.875,2,yes,14.869;14.875,"mad(log10(x), c.x, c.y)","fxc: log2 + mul",
+dep,radians,mad,4096,3.0410,0.000044,4.931,0.931,0.926,0.936,2,yes,4.926;4.936,"mad(radians(x), c.x, c.y)","a mul by a constant (also degrees); ~0 where merged",
+dep,ldexp,sub,1024,2.3068,0.000134,14.893,9.096,9.114,9.078,2,yes,14.880;14.905,"mad(ldexp(x, x - c.z), c.x, c.y)","x * exp2(e): exp2 + mul",
+dep,frexp,mad,1024,3.3061,0.000192,21.357,17.357,17.383,17.330,2,yes,21.383;21.330,"mad(frexpM(x), c.x, c.y)","mantissa + exponent * 0.01",
+dep,modf,mad,1024,2.3102,0.000134,14.925,10.925,10.889,10.962,2,yes,14.889;14.962,"mad(modfS(x), c.x, c.y)","fraction + integer part * 0.5",
+dep,isnan,mad,1024,2.8588,0.000166,18.539,14.539,14.564,14.514,2,yes,18.564;18.514,"mad(isnan(x) ? c.z : x, c.x, c.y)","ne + movc (a compiler may drop it)",
+dep,isinf,mad,1024,2.8656,0.000167,18.591,14.591,14.580,14.602,2,yes,18.580;18.602,"mad(isinf(x) ? c.z : x, c.x, c.y)","abs, eq + movc",
+dep,isfinite,mad,1024,2.8870,0.000168,18.678,14.678,14.668,14.687,2,yes,18.668;18.687,"mad(isfinite(x) ? x : c.z, c.x, c.y)","HLSL isfinite + select",
+dep,mod,mad,1024,2.3334,0.000136,15.144,11.144,11.135,11.152,2,yes,15.135;15.152,"mad(x - c.z * floor(x / c.z), c.x, c.y)","GLSL mod (floor-based): div, floor, fma",
+dep,asinh,mad,512,2.2925,0.000267,29.737,25.737,25.732,25.743,2,yes,29.732;29.743,"mad(log(x + sqrt(mad(x, x, 1.0))), c.x, c.y)","GLSL asinh: log(x + sqrt(x x + 1))",
+dep,acosh,mad,512,2.2928,0.000267,29.755,25.755,25.782,25.728,2,yes,29.782;29.728,"mad(log(x + sqrt(mad(x, x, -1.0))), c.x, c.y)","GLSL acosh: log(x + sqrt(x x - 1))",
+dep,atanh,mad,512,2.3007,0.000268,29.877,25.877,25.862,25.892,2,yes,29.862;29.892,"mad(0.5 * log((1.0 + x * c.z) / (1.0 - x * c.z)), c.x, c.y)","GLSL atanh: 0.5 log((1 + x) / (1 - x))",
+dep,any3or,mad,1024,3.1804,0.000185,20.625,16.625,16.658,16.592,2,yes,20.658;20.592,"mad((x - c.z != 0.0 || x - c.w != 0.0 || x * c.z - c.w != 0.0) ? x : c.z, c.x, c.y)","3 subs, 3 compares, 2 ors, select",
+dep,all3and,mad,1024,3.1943,0.000186,20.685,16.685,16.723,16.647,2,yes,20.723;20.647,"mad((x - c.z != 0.0 && x - c.w != 0.0 && x * c.z - c.w != 0.0) ? x : c.z, c.x, c.y)","all(): 3 subs, 3 compares, 2 ands, select",
+dep,any3abs,mad,1024,3.3975,0.000198,22.068,18.068,18.077,18.058,2,yes,22.077;22.058,"mad(abs(x - c.z) + abs(x - c.w) + abs(x * c.z - c.w) != 0.0 ? x : c.z, c.x, c.y)","3 subs, 2 adds of abs, 1 compare, select",
+dep,any3max,mad,1024,3.5626,0.000207,22.892,18.892,18.914,18.871,2,yes,22.914;22.871,"mad(max(max(abs(x - c.z), abs(x - c.w)), abs(x * c.z - c.w)) != 0.0 ? x : c.z, c.x, c.y)","3 subs, max3 of abs, 1 compare, select",
+dep,any4or,mad,1024,3.2674,0.000190,21.116,17.116,17.108,17.125,2,yes,21.108;21.125,"mad((x - c.z != 0.0 || x - c.w != 0.0 || x * c.z - c.w != 0.0 || x * c.w - c.z != 0.0) ? x : c.z, c.x, c.y)","4 subs, 4 compares, 3 ors, select",
+dep,any4pairs,mad,1024,3.4573,0.000201,22.324,18.324,18.348,18.300,2,yes,22.348;22.300,"mad((abs(x - c.z) != -abs(x - c.w) || abs(x * c.z - c.w) != -abs(x * c.w - c.z)) ? x : c.z, c.x, c.y)","4 subs, 2 pair compares, 1 or, select",
+dep,any4max3,mad,1024,3.7439,0.000218,24.059,20.059,20.052,20.066,2,yes,24.052;24.066,"mad(max(max(abs(x - c.z), abs(x - c.w)), abs(x * c.z - c.w)) != -abs(x * c.w - c.z) ? x : c.z, c.x, c.y)","4 subs, max3 of abs, 1 compare, select",
+dep,any4abs,mad,1024,3.7413,0.000218,24.015,20.015,20.022,20.007,2,yes,24.022;24.007,"mad(abs(x - c.z) + abs(x - c.w) + (abs(x * c.z - c.w) + abs(x * c.w - c.z)) != 0.0 ? x : c.z, c.x, c.y)","4 subs, 3 adds of abs, 1 compare, select",
+dep,f16round,mad,2048,2.4242,0.000071,7.825,3.825,3.826,3.824,2,yes,7.826;7.824,"mad(f16tof32(f32tof16(x)), c.x, c.y)","f32tof16 + f16tof32",
+dep,f32tof16,bitor,1024,2.2640,0.000132,14.630,8.592,8.565,8.619,2,yes,14.631;14.628,"mad(asfloat(f32tof16(x) + 0x3f800000u), c.x, c.y)","f32tof16 + iadd",
+dep,f16tof32,bitor,2048,2.4045,0.000070,7.761,1.723,1.683,1.763,2,yes,7.749;7.772,"mad(f16tof32(asuint(x) & 0x3bffu), c.x, c.y)","iand + f16tof32 (finite halves)",
+dep,degrees,mad,4096,3.0610,0.000045,4.941,0.941,0.944,0.937,2,yes,4.944;4.937,"mad(degrees(x), c.x, c.y)","a mul by a constant, like radians",
+dep,bitcast,mad,4096,2.4747,0.000036,3.997,-0.003,-0.000,-0.006,2,yes,4.000;3.994,"mad(asfloat(asint(x)), c.x, c.y)","asint / asfloat: free",
+dep,ixmul,mad,4096,2.6680,0.000039,4.307,0.307,0.308,0.306,2,yes,4.308;4.306,"(x ^ asuint(c.y)) * asuint(c.x)","xor + imul (the integer base until 0.7.4)",
+dep,iadd,int,2048,2.3111,0.000067,7.424,3.072,3.076,3.069,2,yes,7.425;7.422,"((x + asuint(c.z)) ^ asuint(c.y)) + asuint(c.x)","",
+dep,imul,int,2048,2.0034,0.000058,6.472,2.120,2.131,2.110,2,yes,6.480;6.463,"((x * asuint(c.z)) ^ asuint(c.y)) + asuint(c.x)","",
+dep,iand,int,4096,3.3016,0.000048,5.307,0.956,0.953,0.959,2,yes,5.302;5.312,"((x & asuint(c.z)) ^ asuint(c.y)) + asuint(c.x)","NVIDIA: LOP3 can merge it with the xor",
+dep,imin,int,2048,2.0678,0.000060,6.673,2.322,2.326,2.319,2,yes,6.675;6.672,"(min(x, asuint(c.z)) ^ asuint(c.y)) + asuint(c.x)","umin",
+dep,ishr,int,2048,2.4095,0.000070,7.772,3.421,3.417,3.425,2,yes,7.766;7.778,"((x ^ (x >> 13)) ^ asuint(c.y)) + asuint(c.x)","ushr + xor",
+dep,irot,int,2048,3.7737,0.000110,12.123,7.772,7.834,7.710,2,yes,12.183;12.063,"(((x << 7) | (x >> 25)) ^ asuint(c.y)) + asuint(c.x)","rotate: shl, shr, or (or one funnel shift / alignbit)",
+dep,popc,iadd,1024,2.3353,0.000136,15.003,7.579,7.585,7.573,2,yes,15.010;14.996,"((x + countbits(x)) ^ asuint(c.y)) + asuint(c.x)","countbits",
+dep,fbh,iadd,1024,2.4787,0.000144,16.010,8.587,8.523,8.651,2,yes,15.948;16.073,"((x + firstbithigh(x)) ^ asuint(c.y)) + asuint(c.x)","firstbithigh",
+dep,bitrev,int,1024,2.2601,0.000132,14.524,10.173,10.245,10.101,2,yes,14.594;14.454,"(reversebits(x) ^ asuint(c.y)) + asuint(c.x)","reversebits",
+dep,fbl,iadd,512,2.3127,0.000269,29.695,22.272,22.279,22.265,2,yes,29.704;29.687,"((x + firstbitlow(x)) ^ asuint(c.y)) + asuint(c.x)","firstbitlow",
+dep,ishl,int,2048,2.0349,0.000059,6.564,2.213,2.210,2.215,2,yes,6.560;6.568,"((x ^ (x << 11)) ^ asuint(c.y)) + asuint(c.x)","shl + xor",
+dep,ineg,int,2048,2.2969,0.000067,7.398,3.047,3.042,3.052,2,yes,7.391;7.405,"(asuint(-asint(x)) ^ asuint(c.y)) + asuint(c.x)","integer negate",
+dep,iabs,int,2048,2.6007,0.000076,8.444,4.093,4.124,4.061,2,yes,8.473;8.414,"(asuint(abs(asint(x))) ^ asuint(c.y)) + asuint(c.x)","integer abs",
+dep,bfe,int,2048,3.5334,0.000103,11.339,6.988,6.938,7.037,2,yes,11.288;11.390,"(((x >> 5) & 0xffu) ^ asuint(c.y)) + asuint(c.x)","shr + and: one bitfield extract?",
+dep,xor3,int,512,1.1271,0.000131,14.545,10.194,10.193,10.195,2,yes,14.542;14.548,"((x ^ (x >> 7) ^ (x << 11)) ^ asuint(c.y)) + asuint(c.x)","2 shifts + 2 xors: v_xor3, LOP3",
+dep,or3,int,1024,2.2386,0.000130,14.442,10.091,10.097,10.085,2,yes,14.447;14.438,"((x | (x >> 7) | (x << 11)) ^ asuint(c.y)) + asuint(c.x)","2 shifts + 2 ors: v_or3, LOP3",
+dep,andor,int,1024,2.2394,0.000130,14.447,10.096,10.092,10.100,2,yes,14.441;14.453,"(((x & (x >> 7)) | (x << 11)) ^ asuint(c.y)) + asuint(c.x)","2 shifts, and, or: v_and_or, LOP3",
+dep,bitsel,int,1024,2.2506,0.000131,14.527,10.176,10.243,10.109,2,yes,14.593;14.462,"(((x & (x >> 7)) | (~x & (x << 11))) ^ asuint(c.y)) + asuint(c.x)","bit select (and, not, and, or): v_bfi, LOP3",
+dep,maj3,int,1024,2.2485,0.000131,14.447,10.096,10.102,10.090,2,yes,14.452;14.443,"((((x & (x >> 7)) | (x & (x << 11))) | ((x >> 7) & (x << 11))) ^ asuint(c.y)) + asuint(c.x)","majority (3 ands, 2 ors): LOP3",
+dep,iadd3,int,2048,2.5650,0.000075,8.235,3.884,3.850,3.918,2,yes,8.199;8.271,"((x + (x >> 7) + (x << 11)) ^ asuint(c.y)) + asuint(c.x)","2 shifts + 2 adds: IADD3, v_add3",
+dep,lshladd,int,2048,2.8484,0.000083,9.160,4.809,4.823,4.795,2,yes,9.173;9.148,"(((x << 3) + (x >> 7)) ^ asuint(c.y)) + asuint(c.x)","shl + add: LEA, v_lshl_add",
+dep,shladd5,int,2048,2.0246,0.000059,6.489,2.137,2.130,2.145,2,yes,6.479;6.498,"(((x << 2) + x) ^ asuint(c.y)) + asuint(c.x)","fxc: imul x, 5",
+dep,addlshl,int,2048,2.5428,0.000074,8.166,3.815,3.813,3.816,2,yes,8.162;8.169,"(((x + (x >> 7)) << 3) ^ asuint(c.y)) + asuint(c.x)","add + shl: v_add_lshl",
+dep,imad,int,2048,2.5955,0.000076,8.372,4.021,4.001,4.040,2,yes,8.351;8.393,"((x * asuint(c.z) + (x >> 7)) ^ asuint(c.y)) + asuint(c.x)","imul + add: IMAD",
+dep,icmpsel,int,2048,3.0356,0.000088,9.804,5.453,5.453,5.453,2,yes,9.802;9.806,"((x > asuint(c.z) ? x : ~x) ^ asuint(c.y)) + asuint(c.x)","ult, not, movc",
+dep,udiv,int,512,3.7404,0.000435,48.085,43.734,43.723,43.744,2,yes,48.072;48.097,"((x / ((asuint(c.z) >> 24) | 1u)) ^ asuint(c.y)) + asuint(c.x)","unsigned divide (no instruction on most GPUs), plus shr, or",
+dep,umod,int,512,3.8082,0.000443,48.917,44.566,44.599,44.533,2,yes,48.948;48.886,"((x % ((asuint(c.z) >> 24) | 1u)) ^ asuint(c.y)) + asuint(c.x)","unsigned modulo",
+dep,idiv,int,256,2.2078,0.000514,56.718,52.366,52.397,52.336,2,yes,56.746;56.689,"(asuint(asint(x) / (asint(asuint(c.z) >> 24) | 1)) ^ asuint(c.y)) + asuint(c.x)","signed divide",
+dep,imod,int,256,2.2080,0.000514,56.768,52.417,52.444,52.390,2,yes,56.793;56.743,"(asuint(asint(x) % (asint(asuint(c.z) >> 24) | 1)) ^ asuint(c.y)) + asuint(c.x)","signed modulo",
+dep,umodc16,int,4096,3.2527,0.000047,5.220,0.869,0.893,0.846,2,yes,5.242;5.199,"((x % 16u) ^ asuint(c.y)) + asuint(c.x)","fxc: and",
+dep,imodc16,int,1024,2.6446,0.000154,17.083,12.732,12.728,12.735,2,yes,17.077;17.088,"(asuint(asint(x) % 16) ^ asuint(c.y)) + asuint(c.x)","fxc: and, imax, and, ineg, movc",
+dep,udivc16,int,2048,2.4178,0.000070,7.775,3.424,3.424,3.424,2,yes,7.774;7.777,"((x / 16u) ^ asuint(c.y)) + asuint(c.x)","fxc: ushr",
+dep,idivc16,int,1024,2.6767,0.000156,17.190,12.839,12.956,12.721,2,yes,17.306;17.074,"(asuint(asint(x) / 16) ^ asuint(c.y)) + asuint(c.x)","fxc: xor, and, imax, ushr, ineg, movc",
+dep,umodc7,int,1024,3.0597,0.000178,19.675,15.324,15.263,15.386,2,yes,19.612;19.739,"((x % 7u) ^ asuint(c.y)) + asuint(c.x)","fxc: udiv",
+dep,imodc7,int,512,2.3677,0.000276,30.612,26.260,26.223,26.298,2,yes,30.572;30.651,"(asuint(asint(x) % 7) ^ asuint(c.y)) + asuint(c.x)","fxc: udiv + sign handling",
+dep,udivc7,int,1024,3.1608,0.000184,20.299,15.948,15.947,15.948,2,yes,20.296;20.301,"((x / 7u) ^ asuint(c.y)) + asuint(c.x)","fxc: udiv",
+dep,idivc7,int,512,2.2882,0.000266,29.375,25.024,25.026,25.022,2,yes,29.376;29.375,"(asuint(asint(x) / 7) ^ asuint(c.y)) + asuint(c.x)","fxc: udiv + sign handling",
+dep,idivs16,int,1024,2.3367,0.000136,15.093,10.742,10.589,10.895,2,yes,14.938;15.248,"(asuint((asint(x) + asint(uint(asint(x) >> 31) >> 28)) >> 4) ^ asuint(c.y)) + asuint(c.x)","x / 16 for any int: add, ishr, ushr, ishr",
+dep,imods16,int,1024,2.3591,0.000137,15.315,10.964,10.963,10.964,2,yes,15.313;15.317,"(asuint(asint(x) - ((asint(x) + asint(uint(asint(x) >> 31) >> 28)) & -16)) ^ asuint(c.y)) + asuint(c.x)","x % 16 for any int: add, ishr, ushr, and, sub",
+dep,uhi,int,2048,2.3924,0.000070,7.763,3.412,3.424,3.399,2,yes,7.774;7.752,"((x >> 16) ^ asuint(c.y)) + asuint(c.x)","base: x below 65536",
+dep,udivs,uhi,256,2.3499,0.000547,61.029,53.266,53.301,53.231,2,yes,61.075;60.983,"(((x >> 16) / ((asuint(c.z) >> 24) | 1u)) ^ asuint(c.y)) + asuint(c.x)","udiv of a small value",
+dep,umods,uhi,256,2.3683,0.000551,61.490,53.727,53.809,53.644,2,yes,61.583;61.396,"(((x >> 16) % ((asuint(c.z) >> 24) | 1u)) ^ asuint(c.y)) + asuint(c.x)","umod of a small value",
+dep,udivs7,uhi,1024,3.5939,0.000209,23.100,15.337,15.330,15.345,2,yes,23.103;23.097,"(((x >> 16) / 7u) ^ asuint(c.y)) + asuint(c.x)","udiv by a constant, small value",
+dep,umods7,uhi,1024,3.6369,0.000212,23.374,15.611,15.475,15.747,2,yes,23.248;23.499,"(((x >> 16) % 7u) ^ asuint(c.y)) + asuint(c.x)","umod by a constant, small value",
+dep,udivm7,uhi,2048,3.6397,0.000106,11.756,3.993,4.017,3.969,2,yes,11.790;11.721,"((((x >> 16) * 9363u) >> 16) ^ asuint(c.y)) + asuint(c.x)","x / 7 as multiply and shift",
+dep,umodm7,uhi,2048,3.6508,0.000106,11.762,3.999,4.000,3.999,2,yes,11.773;11.751,"(((x >> 16) - 7u * (((x >> 16) * 9363u) >> 16)) ^ asuint(c.y)) + asuint(c.x)","x % 7 as multiply and shift",
+dep,udivf7,uhi,512,2.2955,0.000267,29.634,21.871,21.878,21.865,2,yes,29.651;29.617,"(uint(mad(float(x >> 16), 0.14285715, 0.07142857)) ^ asuint(c.y)) + asuint(c.x)","x / 7 through float",
+dep,umodf7,uhi,512,3.4242,0.000399,44.196,36.433,36.186,36.680,2,yes,43.959;44.433,"(uint(float(x >> 16) - 7.0 * floor(mad(float(x >> 16), 0.14285715, 0.07142857))) ^ asuint(c.y)) + asuint(c.x)","x % 7 through float",
+dep,udivvf,uhi,512,2.2475,0.000262,29.178,21.415,21.378,21.451,2,yes,29.152;29.204,"(uint((float(x >> 16) + 0.5) * rcp(float((asuint(c.z) >> 24) | 1u))) ^ asuint(c.y)) + asuint(c.x)","x / d through float, d not constant",
+dep,umodvf,uhi,512,3.4338,0.000400,44.551,36.788,36.788,36.789,2,yes,44.561;44.541,"(uint(float(x >> 16) - float((asuint(c.z) >> 24) | 1u) * floor((float(x >> 16) + 0.5) * rcp(float((asuint(c.z) >> 24) | 1u)))) ^ asuint(c.y)) + asuint(c.x)","x % d through float, d not constant",
+dep,itof,int,2048,2.4053,0.000070,7.767,3.416,3.414,3.418,2,yes,7.764;7.771,"(asuint(float(asint(x))) ^ asuint(c.y)) + asuint(c.x)","int -> float conversion",
+dep,utof,int,2048,2.4048,0.000070,7.764,3.413,3.420,3.407,2,yes,7.769;7.760,"(asuint(float(x)) ^ asuint(c.y)) + asuint(c.x)","uint -> float conversion",
+dep,unitf,int,2048,2.5102,0.000073,8.099,3.748,3.741,3.756,2,yes,8.090;8.109,"(asuint(asfloat((x >> 9) | 0x3f800000u) * 1.5) ^ asuint(c.y)) + asuint(c.x)","uint -> [1, 2) by bits: ushr, or, plus a mul",
+dep,ftou,unitf,1024,2.4696,0.000144,15.861,7.762,7.768,7.755,2,yes,15.858;15.864,"(uint(asfloat((x >> 9) | 0x3f800000u) * 4194304.0) ^ asuint(c.y)) + asuint(c.x)","float -> uint conversion",
+dep,ftoitof,mul,1024,2.4932,0.000145,16.014,10.200,10.196,10.204,2,yes,16.017;16.012,"mad(float(int(x * c.z) | 1), c.x, c.y)","ftoi, or, itof",
+dep,bitor,mad,4096,3.7409,0.000054,6.037,2.037,2.066,2.009,2,yes,6.066;6.009,"mad(asfloat(asuint(x) | 1u), c.x, c.y)","one int op on a float value",
+dep,signbits,sub,2048,3.0844,0.000090,9.927,4.131,4.128,4.134,2,yes,9.893;9.961,"mad(asfloat((asuint(x - c.z) & 0x80000000u) | 0x3f800000u), c.x, c.y)","+-1 from the sign bit (1 at +0, like signsel2): and, iadd",
+dep,mad16,mad,4096,2.2719,0.000033,3.688,-0.312,-0.310,-0.314,2,yes,3.690;3.686,"mad(x, (min16float)c.x, (min16float)c.y)","fp16 fma",
+dep,add16,mad16,2048,2.2713,0.000066,7.369,3.681,3.684,3.678,2,yes,7.375;7.364,"mad(x + (min16float)c.z, (min16float)c.x, (min16float)c.y)","",
+dep,mul16,mad16,4096,2.2774,0.000033,3.702,0.013,0.007,0.019,2,yes,3.698;3.706,"mad(x * (min16float)c.z, (min16float)c.x, (min16float)c.y)","",
+dep,rcp16,mad16,1024,2.2743,0.000132,14.740,11.052,11.077,11.026,2,yes,14.768;14.713,"mad(rcp(x), (min16float)c.x, (min16float)c.y)","",
+dep,sqrt16,mad16,1024,2.2681,0.000132,14.719,11.030,11.002,11.059,2,yes,14.692;14.746,"mad(sqrt(x), (min16float)c.x, (min16float)c.y)","",
+dep,exp2_16,mad16,1024,2.2735,0.000132,14.766,11.078,11.101,11.054,2,yes,14.792;14.741,"mad(exp2(x), (min16float)c.x, (min16float)c.y)","",
+dep,log2_16,mad16,1024,2.2740,0.000132,14.750,11.061,11.061,11.062,2,yes,14.751;14.748,"mad(log2(x), (min16float)c.x, (min16float)c.y)","",
+dep,max16,mad16,4096,3.4993,0.000051,5.684,1.996,1.992,2.000,2,yes,5.682;5.686,"mad(max(x, (min16float)c.z), (min16float)c.x, (min16float)c.y)","",
+dep,mad16v3,mad3v,2048,2.4166,0.000070,7.849,0.446,0.444,0.447,2,yes,7.835;7.864,"mad(x, (min16float)c.x, (min16float)c.y)","3 fp16 fmas (min16float3)",
+dep,mix16,mad,1024,2.4237,0.000141,15.732,11.732,11.731,11.732,2,yes,15.731;15.732,"mad((float)mad((min16float)x, (min16float)c.z, (min16float)c.w), c.x, c.y)","an fp16 fma between fp32 fmas",
+dep,gsbase,mad,1024,2.6427,0.000154,17.054,13.054,13.072,13.036,2,yes,17.072;17.036,"uint gi = (l + uint(x * 64.0)) & 2047u; float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","base: groupshared index, a stand-in value",
+dep,gsbase32,mad,1024,2.6148,0.000152,16.901,12.901,12.880,12.922,2,yes,16.880;16.922,"uint gi = (l * 32u + uint(x * 64.0)) & 2047u; float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","base: index with stride 32",
+dep,gsread,gsbase,512,2.0992,0.000244,27.089,10.035,9.979,10.091,2,yes,27.051;27.127,"uint gi = (l + uint(x * 64.0)) & 2047u; float v = GS[gi]; x = mad(x, c.x, c.y + v * 0.01);","groupshared read, neighbouring lanes in neighbouring words",
+dep,gsread32,gsbase32,128,3.7289,0.001736,192.493,175.592,174.348,176.836,2,yes,191.229;193.757,"uint gi = (l * 32u + uint(x * 64.0)) & 2047u; float v = GS[gi]; x = mad(x, c.x, c.y + v * 0.01);","lanes 32 words apart: bank conflicts",
+dep,gsbase4,mad,512,3.3431,0.000389,43.152,39.152,39.077,39.228,2,yes,43.077;43.228,"uint gi = (l + uint(x * 64.0)) & 511u; float4 v = asfloat(((gi + uint4(0, 1, 2, 3)) & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + dot(v, 0.01));","base: float4 index, a stand-in value",
+dep,gsread4,gsbase4,256,2.5575,0.000595,66.174,23.022,23.226,22.818,2,yes,66.303;66.045,"uint gi = (l + uint(x * 64.0)) & 511u; float4 v = GS4[gi]; x = mad(x, c.x, c.y + dot(v, 0.01));","groupshared float4 read, neighbouring lanes in neighbouring float4s",
+dep,gswrite,gsbase,1024,3.3737,0.000196,21.908,4.854,4.875,4.833,2,yes,21.948;21.869,"uint gi = (l + uint(x * 64.0)) & 2047u; GS[gi] = x; float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","groupshared write",
+dep,gswrite32,gsbase32,64,2.2387,0.002085,232.476,215.575,215.263,215.886,2,yes,232.144;232.808,"uint gi = (l * 32u + uint(x * 64.0)) & 2047u; GS[gi] = x; float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","bank conflicts",
+dep,gswriteread,gsbase,512,2.5200,0.000293,32.438,15.383,15.263,15.503,2,yes,32.336;32.539,"uint gi = (l + uint(x * 64.0)) & 2047u; GS[gi] = x; float v = GS[gi ^ 1u]; x = mad(x, c.x, c.y + v * 0.01);","write, then read the neighbour's word",
+dep,barrier,gswrite,512,2.3776,0.000277,30.913,9.004,8.950,9.058,2,yes,30.898;30.927,"uint gi = (l + uint(x * 64.0)) & 2047u; GS[gi] = x; GroupMemoryBarrierWithGroupSync(); float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","barrier() after a groupshared write",
+dep,groupbarrier,gswrite,256,3.6995,0.000861,96.186,74.277,73.974,74.581,2,yes,95.921;96.450,"uint gi = (l + uint(x * 64.0)) & 2047u; GS[gi] = x; GroupMemoryBarrier(); float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","groupMemoryBarrier() after a write",
+dep,membarrier,gswrite,128,2.1749,0.001013,113.133,91.225,91.159,91.291,2,yes,113.107;113.160,"uint gi = (l + uint(x * 64.0)) & 2047u; GS[gi] = x; AllMemoryBarrier(); float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","memoryBarrier() after a write",
+dep,atombase,mad,1024,2.2789,0.000133,14.801,10.801,10.792,10.810,2,yes,14.792;14.810,"uint o = asuint(x) & 255u; x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","base: the atomic's stand-in",
+dep,aAdd,atombase,1024,3.5506,0.000207,23.055,8.254,8.257,8.250,2,yes,23.049;23.061,"uint o; InterlockedAdd(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicAdd",
+dep,aAdd1,atombase,128,2.9792,0.001387,154.676,139.874,139.999,139.750,2,yes,154.791;154.560,"uint o; InterlockedAdd(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicAdd, 64 threads on one address",
+dep,aAnd,atombase,1024,3.5302,0.000205,22.924,8.122,8.130,8.115,2,yes,22.922;22.925,"uint o; InterlockedAnd(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicAnd",
+dep,aAnd1,atombase,64,2.2380,0.002084,232.430,217.629,217.345,217.912,2,yes,232.137;232.723,"uint o; InterlockedAnd(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicAnd, 64 threads on one address",
+dep,aOr,atombase,1024,3.5410,0.000206,22.933,8.132,8.245,8.018,2,yes,23.037;22.828,"uint o; InterlockedOr(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicOr",
+dep,aOr1,atombase,64,2.2378,0.002084,232.785,217.984,217.444,218.523,2,yes,232.236;233.334,"uint o; InterlockedOr(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicOr, 64 threads on one address",
+dep,aXor,atombase,1024,3.5531,0.000207,23.085,8.284,8.352,8.217,2,yes,23.143;23.028,"uint o; InterlockedXor(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicXor",
+dep,aXor1,atombase,64,2.2325,0.002079,232.342,217.541,217.349,217.732,2,yes,232.141;232.542,"uint o; InterlockedXor(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicXor, 64 threads on one address",
+dep,aMin,atombase,1024,3.5562,0.000207,22.947,8.146,8.160,8.132,2,yes,22.952;22.942,"uint o; InterlockedMin(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicMin",
+dep,aMin1,atombase,64,2.2324,0.002079,231.792,216.991,217.315,216.666,2,yes,232.107;231.476,"uint o; InterlockedMin(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicMin, 64 threads on one address",
+dep,aMax,atombase,1024,3.5599,0.000207,22.975,8.173,8.164,8.183,2,yes,22.956;22.993,"uint o; InterlockedMax(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicMax",
+dep,aMax1,atombase,64,2.2379,0.002084,232.501,217.700,217.540,217.861,2,yes,232.332;232.671,"uint o; InterlockedMax(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicMax, 64 threads on one address",
+dep,aXchg,atombase,1024,3.5830,0.000209,23.217,8.416,8.212,8.619,2,yes,23.004;23.430,"uint o; InterlockedExchange(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicExchange",
+dep,aXchg1,atombase,64,2.2430,0.002089,233.571,218.770,218.440,219.100,2,yes,233.232;233.910,"uint o; InterlockedExchange(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicExchange, 64 threads on one address",
+dep,aCmpXchg,atombase,1024,3.8760,0.000226,25.112,10.311,10.329,10.293,2,yes,25.121;25.103,"uint o; InterlockedCompareExchange(GSI[l], asuint(x) & 255u, 7u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicCompareExchange",
+dep,aCmpXchg1,atombase,32,2.2388,0.004170,465.313,450.512,451.398,449.627,2,yes,466.190;464.437,"uint o; InterlockedCompareExchange(GSI[0], asuint(x) & 255u, 7u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicCompareExchange, 64 threads on one address",
+dep,arraybase,mad,1024,2.4608,0.000143,15.988,11.988,11.943,12.033,2,yes,15.943;16.033,"uint ai = (uint(x * 64.0) + l) & 15u; float v = asfloat(ai | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","base: array index, a stand-in value",
+dep,arrayread,arraybase,512,2.5110,0.000292,32.624,16.636,16.634,16.637,2,yes,32.578;32.670,"uint ai = (uint(x * 64.0) + l) & 15u; float v = A[ai]; x = mad(x, c.x, c.y + v * 0.01);","float A[16][i], i differs per lane",
+dep,arraywrite,arraybase,16,2.3522,0.008763,978.113,962.125,962.696,961.554,2,yes,978.639;977.587,"uint ai = (uint(x * 64.0) + l) & 15u; A[ai] = x; float v = A[ai ^ 1u]; x = mad(x, c.x, c.y + v * 0.01);","A[i] = x, then a read",
+dep,constarray,arraybase,64,2.2959,0.002138,238.636,222.648,222.889,222.406,2,yes,238.832;238.439,"uint ai = (uint(x * 64.0) + l) & 15u; float v = K[ai]; x = mad(x, c.x, c.y + v * 0.01);","static const float K[16][i]",
+dep,selectboth,mad,128,2.2554,0.001050,116.814,112.814,112.657,112.971,2,yes,116.657;116.971,"bool sel = ((asuint(c.w) ^ g) & 1u) != 0; float v = sel ? sin(sin(sin(sin(x)))) : cos(cos(cos(cos(x)))); x = mad(v, c.x, c.y);","4 sin and 4 cos computed, one result picked",
+dep,branchuni,mad,256,2.2998,0.000535,59.684,55.684,55.559,55.810,2,yes,59.559;59.810,"bool sel = ((asuint(c.w) ^ g) & 1u) != 0; float v; [branch] if (sel) v = sin(sin(sin(sin(x)))); else v = cos(cos(cos(cos(x)))); x = mad(v, c.x, c.y);","a branch, one side per group",
+dep,branchdiv,mad,128,2.2874,0.001065,119.163,115.163,114.845,115.481,2,yes,118.845;119.481,"bool sel = ((asuint(c.w) ^ l) & 1u) != 0; float v; [branch] if (sel) v = sin(sin(sin(sin(x)))); else v = cos(cos(cos(cos(x)))); x = mad(v, c.x, c.y);","a branch, both sides in every group",
+dep,int,mad,4096,2.7110,0.000039,4.351,0.351,0.349,0.353,2,yes,4.349;4.353,"(x ^ asuint(c.y)) + asuint(c.x)","integer xor + add, alone",
+dep,rcp1,mad,1024,2.3432,0.000136,15.130,11.130,11.125,11.134,2,yes,15.125;15.134,"rcp(x + c.x)","add + rcp, alone",
+dep,minmax1,mad,4096,2.5579,0.000037,4.150,0.150,0.147,0.154,2,yes,4.147;4.154,"max(min(x, c.z), c.w)","min + max, alone",
+dep,cvt1,mad,4096,2.6485,0.000039,4.275,0.275,0.272,0.278,2,yes,4.272;4.278,"asuint(float(x) * 0.7)","uint -> float + mul, alone",
+dep,half1,mad,4096,2.2711,0.000033,3.682,-0.318,-0.310,-0.327,2,yes,3.690;3.673,"mad(x, (min16float)c.x, (min16float)c.y)","fp16 fma, alone",
+dep,fma+fma,mad,4096,2.4777,0.000036,3.996,-0.004,-0.002,-0.006,2,yes,3.998;3.994,"mad(x, c.x, c.y)","control: the same fma on both halves",
+dep,fma+int,int,4096,2.4787,0.000036,4.000,-0.351,-0.344,-0.357,2,yes,4.005;3.996,"mad(x, c.x, c.y)","fma beside integer ops",
+dep,fma+rcp,rcp1,4096,2.4669,0.000036,4.006,-11.123,-11.126,-11.121,2,yes,3.999;4.014,"mad(x, c.x, c.y)","fma beside the transcendental unit",
+dep,fma+minmax,minmax1,4096,2.4784,0.000036,4.002,-0.148,-0.141,-0.155,2,yes,4.007;3.998,"mad(x, c.x, c.y)","fma beside min / max",
+dep,fma+cvt,cvt1,4096,2.4760,0.000036,3.998,-0.277,-0.277,-0.276,2,yes,3.995;4.002,"mad(x, c.x, c.y)","fma beside conversions",
+dep,fma+half,half1,4096,2.4634,0.000036,3.997,0.315,0.306,0.324,2,yes,3.997;3.998,"mad(x, c.x, c.y)","fp32 fma beside fp16 fma",
+dep,fma4+rcp,rcp1,4096,2.4643,0.000036,4.000,-11.130,-11.124,-11.136,2,yes,4.001;3.999,"mad(x, c.x, c.y)","4 fmas beside 1 rcp (VLIW5: one bundle)",
+dep,ilp1,mad,4096,2.4709,0.000036,3.982,-0.018,-0.000,-0.037,2,yes,4.000;3.963,"mad(x, c.x, c.y)","1 chain per thread",
+dep,ilp2,mad,4096,2.4793,0.000036,4.004,0.004,0.006,0.002,2,yes,4.006;4.002,"mad(x, c.x, c.y)","2 chains per thread",
+dep,ilp3,mad,4096,2.4774,0.000036,3.997,-0.003,-0.006,-0.000,2,yes,3.994;4.000,"mad(x, c.x, c.y)","3 chains per thread",
+dep,ilp4,mad,4096,2.4784,0.000036,3.997,-0.003,-0.001,-0.004,2,yes,3.999;3.996,"mad(x, c.x, c.y)","4 chains per thread",
+dep,ilp5,mad,4096,2.4940,0.000036,4.017,0.017,0.030,0.005,2,yes,4.030;4.005,"mad(x, c.x, c.y)","5 chains per thread",
+dep,ilp6,mad,4096,2.4932,0.000036,4.002,0.002,0.003,0.000,2,yes,4.003;4.000,"mad(x, c.x, c.y)","6 chains per thread",
+dep,sqmax-od,mad,2048,2.4727,0.000072,8.019,4.019,4.012,4.026,2,yes,8.012;8.026,"mad(max(x * x, x), c.x, c.y)","fxc /Od: the step as written",
+dep,scale2-od,sqmax-od,2048,2.4711,0.000072,8.025,0.006,0.013,-0.002,2,yes,8.025;8.024,"mad(max(x * x * 2.0, x), c.x, c.y)","fxc /Od: the step as written",
+dep,scale4-od,sqmax-od,2048,2.4720,0.000072,7.983,-0.036,0.013,-0.084,2,yes,8.025;7.942,"mad(max(x * x * 4.0, x), c.x, c.y)","fxc /Od: the step as written",
+dep,sign-od,sub,1024,2.3133,0.000135,14.938,9.142,9.171,9.112,2,yes,14.937;14.939,"mad(sign(x - c.z), c.x, c.y)","fxc /Od: the step as written",
+dep,clamp-od,mad,1024,3.1441,0.000183,20.189,16.189,16.182,16.197,2,yes,20.182;20.197,"mad(clamp(x, c.z, c.w), c.x, c.y)","fxc /Od: the step as written",
+dep,lerp-od,mad,1024,3.1195,0.000182,20.118,16.118,16.115,16.122,2,yes,20.115;20.122,"mad(lerp(c.z, x, c.w), c.x, c.y)","fxc /Od: the step as written",
+dep,smoothstep-od,mad,1024,2.4391,0.000142,15.718,11.718,11.748,11.687,2,yes,15.748;15.687,"mad(smoothstep(c.z, c.w, x), c.x, c.y)","fxc /Od: the step as written",
+dep,fmod-od,mad,1024,3.2015,0.000186,20.558,16.558,16.566,16.551,2,yes,20.566;20.551,"mad(fmod(x, c.z), c.x, c.y)","fxc /Od: the step as written",
+dep,atan2-od,mad,256,2.1848,0.000509,56.083,52.083,52.155,52.011,2,yes,56.155;56.011,"mad(atan2(x, c.z), c.x, c.y)","fxc /Od: the step as written",
+dep,shladd5-od,int,2048,2.0407,0.000059,6.549,2.198,2.200,2.197,2,yes,6.549;6.550,"(((x << 2) + x) ^ asuint(c.y)) + asuint(c.x)","fxc /Od: the step as written",
+dep,irot-od,int,2048,2.4268,0.000071,7.794,3.443,3.430,3.456,2,yes,7.780;7.809,"(((x << 7) | (x >> 25)) ^ asuint(c.y)) + asuint(c.x)","fxc /Od: the step as written",
+lat,mad,,65536,2.0079,0.029919,4.000,4.000,4.000,4.000,2,yes,4.000;4.000,"mad(x, c.x, c.y)","reference: one fma per step",
+lat,add,mad,65536,3.1510,0.046954,6.278,2.278,2.278,2.278,2,yes,6.278;6.278,"mad(x + c.z, c.x, c.y)","",
+lat,sub,mad,65536,3.1509,0.046952,6.277,2.277,2.277,2.278,2,yes,6.277;6.278,"mad(c.z - x, c.x, c.y)","",
+lat,mul,mad,65536,3.1510,0.046953,6.277,2.277,2.278,2.277,2,yes,6.278;6.277,"mad(x * c.z, c.x, c.y)","~0 where the driver merges it: x * (c.z * c.x)",
+lat,fma1,,131072,2.9812,0.022211,2.970,2.970,2.970,2.970,2,yes,2.970;2.970,"mad(x, x, c.x)","one fma, one constant: the fp32 score where it is faster",
+lat,madsatu,mad,65536,2.0077,0.029917,4.000,-0.000,0.000,-0.000,2,yes,4.000;4.000,"saturate(mad(x, c.x, c.y))","base for the literal tests: two uniforms",
+lat,madlit,madsatu,131072,3.1052,0.023135,3.093,-0.907,-0.908,-0.907,2,yes,3.092;3.093,"saturate(mad(x, k + 1.5, -0.5 - k * 0.1))","two literals: a v_mov on GCN?",
+lat,madlit1,madsatu,131072,2.9812,0.022211,2.969,-1.030,-1.030,-1.030,2,yes,2.970;2.969,"saturate(mad(x, k + 1.5, c.y))","a literal and a uniform",
+lat,madinl,madsatu,131072,3.0374,0.022631,3.026,-0.974,-0.975,-0.974,2,yes,3.025;3.026,"saturate(mad(x, 2.0, -0.5))","inline constants: free to encode on AMD",
+lat,mad2,mad,32768,2.5057,0.074675,9.983,5.983,5.984,5.981,2,yes,9.984;9.981,"mad(mad(x, c.z, c.w), c.x, c.y)","a second mad",
+lat,min,mad,65536,3.8984,0.058090,7.767,3.767,3.767,3.766,2,yes,7.767;7.766,"mad(min(x, c.z), c.x, c.y)","",
+lat,max,mad,65536,3.8982,0.058088,7.765,3.765,3.765,3.765,2,yes,7.765;7.765,"mad(max(x, c.z), c.x, c.y)","",
+lat,neg,mad,65536,2.0079,0.029920,4.000,-0.000,-0.001,0.000,2,yes,3.999;4.000,"mad(-x, c.x, c.y)","source modifier",
+lat,abs,mad,65536,2.0078,0.029918,4.000,-0.000,-0.000,-0.001,2,yes,4.000;3.999,"mad(abs(x), c.x, c.y)","source modifier",
+lat,negabs,mad,65536,2.0077,0.029917,4.000,-0.000,0.000,-0.000,2,yes,4.000;4.000,"mad(-abs(x), c.x, c.y)","source modifiers",
+lat,saturate,mad,65536,2.0076,0.029916,4.000,-0.000,-0.001,0.000,2,yes,3.999;4.000,"mad(saturate(x), c.x, c.y)","output modifier of the previous mad",
+lat,clamp,mad,32768,3.1625,0.094249,12.601,8.601,8.600,8.601,2,yes,12.600;12.601,"mad(clamp(x, c.z, c.w), c.x, c.y)","AMD: v_med3",
+lat,floor,mad,16384,2.1407,0.127595,17.037,13.037,13.037,13.038,2,yes,17.037;17.038,"mad(floor(x), c.x, c.y)","",
+lat,ceil,mad,16384,2.1406,0.127591,17.035,13.035,13.036,13.035,2,yes,17.036;17.035,"mad(ceil(x), c.x, c.y)","",
+lat,round,mad,16384,2.1407,0.127595,17.036,13.036,13.036,13.036,2,yes,17.036;17.036,"mad(round(x), c.x, c.y)","",
+lat,trunc,mad,16384,2.1408,0.127602,17.037,13.037,13.036,13.037,2,yes,17.036;17.037,"mad(trunc(x), c.x, c.y)","round toward zero (fxc: round_z)",
+lat,frac,mad,16384,2.4014,0.143133,19.111,15.111,15.110,15.111,2,yes,19.110;19.111,"mad(frac(x), c.x, c.y)","",
+lat,sign,sub,16384,2.4378,0.145303,19.428,13.151,13.151,13.151,2,yes,19.428;19.428,"mad(sign(x - c.z), c.x, c.y)","sign of a difference",
+lat,step,mad,65536,3.8982,0.058087,7.766,3.766,3.766,3.766,2,yes,7.766;7.766,"mad(step(c.z, x), c.x, c.y)","",
+lat,select,mad,8192,2.0614,0.245733,32.849,28.849,28.844,28.854,2,yes,32.844;32.854,"mad(x < c.z ? c.w : x, c.x, c.y)","compare + cndmask",
+lat,lerp,mad,32768,2.7436,0.081765,10.932,6.932,6.933,6.931,2,yes,10.933;10.931,"mad(lerp(c.z, x, c.w), c.x, c.y)","",
+lat,rcp,mad,16384,2.1393,0.127515,17.026,13.026,13.016,13.036,2,yes,17.016;17.036,"mad(rcp(x), c.x, c.y)","",
+lat,div,mad,16384,2.5339,0.151031,20.194,16.194,16.194,16.193,2,yes,20.194;20.193,"mad(c.z / x, c.x, c.y)","c / x",
+lat,divxy,add,16384,2.9341,0.174884,23.353,17.075,17.076,17.074,2,yes,23.353;23.352,"mad(x / (x + c.z), c.x, c.y)","x / y",
+lat,sqrt,mad,16384,2.1377,0.127418,17.037,13.037,13.038,13.035,2,yes,17.038;17.035,"mad(sqrt(x), c.x, c.y)","",
+lat,rsqrt,mad,16384,2.1377,0.127418,17.037,13.037,13.037,13.038,2,yes,17.037;17.038,"mad(rsqrt(x), c.x, c.y)","",
+lat,exp2,mad,16384,2.1377,0.127418,17.035,13.035,13.036,13.034,2,yes,17.036;17.034,"mad(exp2(x), c.x, c.y)","",
+lat,rsqrtnr0,mad,32768,2.8605,0.085249,11.382,7.382,7.383,7.382,2,yes,11.383;11.382,"mad(asfloat(0x5F3759DFu - (asuint(x) >> 1)), c.x, c.y)","rsqrt guess, no NR step (3.4% off): shift, int sub",
+lat,rsqrtnr1,mad,16384,2.5319,0.150910,20.148,16.148,16.146,16.150,2,yes,20.146;20.150,"mad(rsqrtNR1(x), c.x, c.y)","rsqrt guess + 1 NR step (0.18% off)",
+lat,rcpnr0,mad,65536,3.9016,0.058139,7.762,3.762,3.758,3.767,2,yes,7.758;7.767,"mad(asfloat(0x7EF311C2u - asuint(x)), c.x, c.y)","rcp guess, no NR step (5% off): int sub",
+lat,rcpnr1,mad,32768,3.3774,0.100653,13.458,9.458,9.459,9.457,2,yes,13.459;13.457,"mad(rcpNR1(x), c.x, c.y)","rcp guess + 1 NR step (0.26% off)",
+lat,sqrtnr0,mad,65536,3.8981,0.058086,7.766,3.766,3.766,3.766,2,yes,7.766;7.766,"mad(asfloat(0x1FBD1DF5u + (asuint(x) >> 1)), c.x, c.y)","sqrt guess, no NR step (4.5% off): shift, int add",
+lat,pow2floor,mad,65536,3.8982,0.058087,7.767,3.767,3.767,3.767,2,yes,7.767;7.767,"mad(asfloat(asuint(x) & 0x7F800000u), c.x, c.y)","exp2(floor(log2(x))) from the bits: one and (exact)",
+lat,exp2floor,mad,8192,2.7350,0.326036,43.591,39.591,39.592,39.589,2,yes,43.592;43.589,"mad(exp2(floor(log2(x))), c.x, c.y)","the same written out",
+lat,pow2ceil,mad,32768,2.8566,0.085135,11.383,7.383,7.383,7.384,2,yes,11.383;11.384,"mad(asfloat((asuint(x) + 0x007FFFFFu) & 0x7F800000u), c.x, c.y)","exp2(ceil(log2(x))) from the bits: add, and (exact)",
+lat,exp2ceil,mad,8192,2.7349,0.326023,43.591,39.591,39.591,39.590,2,yes,43.591;43.590,"mad(exp2(ceil(log2(x))), c.x, c.y)","the same written out",
+lat,log2,mad,16384,2.1377,0.127418,17.037,13.037,13.036,13.037,2,yes,17.036;17.037,"mad(log2(x), c.x, c.y)","",
+lat,exp,mad,16384,2.4887,0.148337,19.833,15.833,15.834,15.832,2,yes,19.834;19.832,"mad(exp(x), c.x, c.y)","fxc: mul + exp2",
+lat,log,mad,16384,2.4377,0.145300,19.427,15.427,15.427,15.428,2,yes,19.427;19.428,"mad(log(x), c.x, c.y)","fxc: log2 + mul",
+lat,pow,mad,8192,2.1235,0.253139,33.847,29.847,29.847,29.847,2,yes,33.847;33.847,"mad(pow(x, c.z), c.x, c.y)","fxc: log2, mul, exp2",
+lat,sin,mad,16384,2.4321,0.144966,19.382,15.382,15.382,15.383,2,yes,19.382;19.383,"mad(sin(x), c.x, c.y)","",
+lat,cos,mad,16384,2.4322,0.144972,19.383,15.383,15.385,15.382,2,yes,19.385;19.382,"mad(cos(x), c.x, c.y)","",
+lat,sqmax,mad,32768,2.6189,0.078050,10.434,6.434,6.434,6.435,2,yes,10.434;10.435,"mad(max(x * x, x), c.x, c.y)","base for the scale tests",
+lat,scale2,sqmax,32768,3.3434,0.099640,13.320,2.885,2.885,2.885,2,yes,13.319;13.320,"mad(max(x * x * 2.0, x), c.x, c.y)","fxc writes * 2 as x + x (here dp2): what D3D gets",
+lat,scalehalf,sqmax,32768,2.6188,0.078047,10.434,-0.001,0.001,-0.002,2,yes,10.435;10.433,"mad(max(x * x * 0.5, x), c.x, c.y)","AMD: output modifier, ~0",
+lat,scale4,sqmax,32768,2.6190,0.078053,10.435,0.001,0.001,0.001,2,yes,10.435;10.436,"mad(max(x * x * 4.0, x), c.x, c.y)","AMD: output modifier, ~0",
+lat,scale8,sqmax,32768,2.6188,0.078047,10.434,-0.001,-0.000,-0.001,2,yes,10.434;10.434,"mad(max(x * x * 8.0, x), c.x, c.y)","DX9 _x8; NVIDIA FMUL .M8?",
+lat,scale0.25,sqmax,32768,2.6188,0.078048,10.434,-0.001,0.000,-0.002,2,yes,10.434;10.433,"mad(max(x * x * 0.25, x), c.x, c.y)","DX9 _d4; NVIDIA FMUL .D4?",
+lat,scale0.125,sqmax,32768,2.6189,0.078049,10.435,0.001,0.001,0.000,2,yes,10.435;10.435,"mad(max(x * x * 0.125, x), c.x, c.y)","DX9 _d8",
+lat,scale3,sqmax,32768,3.3435,0.099644,13.323,2.888,2.888,2.888,2,yes,13.322;13.323,"mad(max(x * x * 3.0, x), c.x, c.y)","control: a full multiply",
+lat,mulxx,mad,65536,3.1510,0.046954,6.278,2.278,2.278,2.277,2,yes,6.278;6.277,"mad(x * x, c.x, c.y)","a multiply no driver can merge",
+lat,scale16,sqmax,32768,3.3434,0.099642,13.322,2.887,2.887,2.888,2,yes,13.321;13.323,"mad(max(x * x * 16.0, x), c.x, c.y)","beyond x8",
+lat,scale0.0625,sqmax,32768,3.3434,0.099640,13.321,2.886,2.887,2.885,2,yes,13.321;13.320,"mad(max(x * x * 0.0625, x), c.x, c.y)","beyond /8",
+lat,scaleneg4,sqmax,32768,3.3437,0.099649,13.323,2.888,2.888,2.888,2,yes,13.322;13.323,"mad(max(x * x * -4.0, x), c.x, c.y)","a negative scale",
+lat,scaleneg0.5,sqmax,32768,3.3433,0.099639,13.320,2.886,2.886,2.886,2,yes,13.319;13.321,"mad(max(x * x * -0.5, x), c.x, c.y)","a negative scale",
+lat,scaleneg8,sqmax,32768,3.3433,0.099639,13.321,2.887,2.888,2.886,2,yes,13.322;13.321,"mad(max(x * x * -8.0, x), c.x, c.y)","a negative scale",
+lat,fmamax,mad,32768,2.6188,0.078047,10.435,6.435,6.435,6.435,2,yes,10.435;10.435,"mad(max(mad(x, x, x), x), c.x, c.y)","base for the fma scale tests",
+lat,fmascale4,fmamax,32768,3.3433,0.099639,13.321,2.886,2.887,2.884,2,yes,13.321;13.320,"mad(max(mad(x, x, x) * 4.0, x), c.x, c.y)","AMD: omod on v_fma",
+lat,fmascale0.25,fmamax,32768,3.3434,0.099642,13.316,2.881,2.877,2.885,2,yes,13.312;13.320,"mad(max(mad(x, x, x) * 0.25, x), c.x, c.y)","not an AMD scale",
+lat,fmascale3,fmamax,32768,3.3437,0.099649,13.323,2.888,2.886,2.889,2,yes,13.321;13.325,"mad(max(mad(x, x, x) * 3.0, x), c.x, c.y)","control",
+lat,addmax,mad,32768,2.6189,0.078051,10.435,6.435,6.435,6.435,2,yes,10.435;10.435,"mad(max(x + abs(x), x), c.x, c.y)","base for the add scale tests",
+lat,addscale4,addmax,32768,3.3434,0.099640,13.321,2.886,2.887,2.886,2,yes,13.322;13.321,"mad(max((x + abs(x)) * 4.0, x), c.x, c.y)","AMD: omod on v_add",
+lat,addscale3,addmax,32768,3.3435,0.099644,13.322,2.887,2.886,2.888,2,yes,13.321;13.323,"mad(max((x + abs(x)) * 3.0, x), c.x, c.y)","control",
+lat,max3,max,32768,3.1623,0.094244,12.599,4.834,4.834,4.834,2,yes,12.599;12.599,"mad(max(max(x, c.z), c.w), c.x, c.y)","AMD: v_max3, ~0",
+lat,minmax,max,32768,3.1623,0.094244,12.601,4.836,4.836,4.836,2,yes,12.601;12.601,"mad(min(max(x, c.z), c.w), c.x, c.y)","AMD: v_minmax / v_med3, ~0",
+lat,contract,mad,32768,2.5056,0.074673,9.982,5.982,5.983,5.982,2,yes,9.983;9.982,"mad(x * c.z + c.w, c.x, c.y)","mul + add: one fma like mad2?",
+lat,satmad,mad2,32768,2.5057,0.074676,9.983,0.000,-0.001,0.002,2,yes,9.983;9.983,"mad(saturate(mad(x, c.z, c.w)), c.x, c.y)","saturate as output modifier, ~0",
+lat,signsat,sub,32768,3.2417,0.096609,12.915,6.638,6.640,6.635,2,yes,12.918;12.913,"mad(saturate((x - c.z) * 1e38) - saturate((x - c.z) * -1e38), c.x, c.y)","exact sign: mul_sat + add",
+lat,signmad,sub,32768,3.0039,0.089522,11.970,5.692,5.692,5.693,2,yes,11.970;11.970,"mad(mad(saturate(mad(x - c.z, 1e38, 0.5)), 2.0, -1.0), c.x, c.y)","exact sign: mad_sat + mad",
+lat,signclamp,sub,16384,2.1264,0.126742,16.947,10.669,10.669,10.669,2,yes,16.947;16.946,"mad(clamp((x - c.z) * 1e38, -1.0, 1.0), c.x, c.y)","exact sign: mul, max, min",
+lat,signsel,sub,16384,2.3528,0.140239,18.749,12.472,12.472,12.472,2,yes,18.750;18.749,"mad((x - c.z) > 0.0 ? 1.0 : ((x - c.z) < 0.0 ? -1.0 : 0.0), c.x, c.y)","exact sign: lt, lt, and, movc",
+lat,signsel2,sub,32768,2.8453,0.084796,11.338,5.060,5.061,5.060,2,yes,11.338;11.337,"mad((x - c.z) >= 0.0 ? 1.0 : -1.0, c.x, c.y)","not sign (1 at 0): ge, movc",
+lat,roundadd,mad,32768,2.2567,0.067254,8.992,4.992,4.992,4.992,2,yes,8.992;8.992,"mad(roundAdd(x), c.x, c.y)","round: (x + 1.5 * 2^23) - 1.5 * 2^23, precise",
+lat,flooradd,mad,16384,2.2227,0.132481,17.713,13.713,13.713,13.712,2,yes,17.713;17.712,"mad(floorAdd(x), c.x, c.y)","floor: r - saturate((r - x) * 1e38), precise",
+lat,fracadd,mad,16384,2.2170,0.132142,17.668,13.668,13.668,13.668,2,yes,17.668;17.668,"mad(fracAdd(x), c.x, c.y)","frac: d + saturate(d * -1e38), d = x - r, precise",
+lat,mad2v,mad,65536,2.4296,0.036204,4.835,0.835,0.835,0.834,2,yes,4.835;4.834,"mad(x, c.x, c.y)","2 fmas (float2)",
+lat,mad3v,mad,65536,2.3619,0.035195,4.699,0.699,0.699,0.699,2,yes,4.699;4.699,"mad(x, c.x, c.y)","3 fmas (float3)",
+lat,mad4v,mad,65536,2.5883,0.038569,5.150,1.150,1.150,1.150,2,yes,5.150;5.150,"mad(x, c.x, c.y)","4 fmas (float4)",
+lat,dot2,mad2v,32768,2.2709,0.067677,9.037,4.202,4.202,4.203,2,yes,9.037;9.037,"mad(x.yx, dot(x, c.zw), c.y)","dot2: mul + fma",
+lat,dot3,mad3v,32768,3.0758,0.091665,12.239,7.540,7.540,7.540,2,yes,12.239;12.239,"mad(x.yzx, dot(x, c.zwz), c.y)","dot3: mul + 2 fma",
+lat,dot4,mad4v,32768,3.9144,0.116660,15.578,10.427,10.426,10.429,2,yes,15.576;15.579,"mad(x.yzwx, dot(x, c.zwzw), c.y)","dot4: mul + 3 fma",
+lat,cross,mad3v,32768,3.3435,0.099643,13.323,8.624,8.625,8.623,2,yes,13.324;13.322,"mad(cross(x, c.zwy), c.x, c.y)","cross: 3 mul + 3 fma",
+lat,normalize,mad3v,16384,3.6772,0.219180,29.303,24.604,24.602,24.606,2,yes,29.301;29.305,"mad(normalize(x), c.x, c.y)","dot3, rsqrt, 3 mul",
+lat,length,mad3v,16384,3.3604,0.200293,26.782,22.083,22.084,22.082,2,yes,26.783;26.781,"mad(x.yzx, c.x, c.y) - length(x) * c.z","dot3, sqrt, plus one fma",
+lat,distance,mad3v,16384,3.7397,0.222906,29.805,25.106,25.108,25.104,2,yes,29.807;29.803,"mad(x.yzx, c.x, c.y) - distance(x, c.zwz) * c.z","3 sub, dot3, sqrt, plus one fma",
+lat,reflect,mad3v,16384,2.3132,0.137876,18.436,13.737,13.737,13.737,2,yes,18.436;18.435,"mad(reflect(x, c.zwz), c.x, c.y)","i - 2 * dot(i, n) * n",
+lat,refract,mad3v,8192,2.7886,0.332426,44.449,39.751,39.751,39.750,2,yes,44.449;44.449,"mad(refract(x, c.zwz, c.z), c.x, c.y)","dot, sqrt, select ...",
+lat,faceforward,mad3v,16384,3.4113,0.203329,27.186,22.488,22.488,22.487,2,yes,27.187;27.186,"mad(faceforward(x, c.zwz, x.yzx), c.x, c.y)","dot, compare, select",
+lat,matmul4,mad4v,16384,2.9132,0.173641,23.217,18.067,18.067,18.067,2,yes,23.217;23.217,"mad(mul(float4x4(c, c.yzwx, c.zwxy, c.wxyz), x), 0.25, c.y)","float4x4 * float4: 4 dot4",
+lat,transpose,matmul4,16384,2.9132,0.173640,23.215,-0.003,0.000,-0.005,2,yes,23.218;23.212,"mad(mul(transpose(float4x4(c, c.yzwx, c.zwxy, c.wxyz)), x), 0.25, c.y)","the same with transpose: free?",
+lat,det3,mad3v,16384,2.2282,0.132812,17.757,13.058,13.058,13.059,2,yes,17.756;17.758,"mad(x, c.x, determinant(float3x3(x, c.zwz, c.wzw)) * c.w + c.y)","float3x3 determinant",
+lat,fmod,mad,16384,3.6988,0.220465,29.399,25.399,25.399,25.399,2,yes,29.399;29.399,"mad(fmod(x, c.z), c.x, c.y)","fxc: div, frac, mul, select",
+lat,smoothstep,mad,16384,2.0869,0.124389,16.585,12.585,12.583,12.587,2,yes,16.583;16.587,"mad(smoothstep(c.z, c.w, x), c.x, c.y)","fxc: add, mul_sat, mad, 2 mul",
+lat,atan,mad,8192,3.4141,0.406994,54.417,50.417,50.415,50.419,2,yes,54.415;54.419,"mad(atan(x), c.x, c.y)","fxc: polynomial",
+lat,atan2,mad,8192,3.6066,0.429937,57.484,53.484,53.484,53.483,2,yes,57.484;57.483,"mad(atan2(x, c.z), c.x, c.y)","fxc: polynomial + quadrant fixes",
+lat,asin,mul,8192,2.4784,0.295450,39.396,33.118,33.115,33.121,2,yes,39.393;39.398,"mad(asin(x * c.z), c.x, c.y)","fxc: polynomial + sqrt",
+lat,acos,mul,8192,2.3019,0.274403,36.684,30.407,30.411,30.403,2,yes,36.689;36.680,"mad(acos(x * c.z), c.x, c.y)","fxc: polynomial + sqrt",
+lat,acos4,mul,16384,3.3434,0.199281,26.645,20.368,20.367,20.368,2,yes,26.645;26.645,"mad(acosFast4(x * c.z), c.x, c.y)","ShaderFastMathLib acosFast4 (fxc's own acos uses the same polynomial)",
+lat,atan4,mul,16384,2.5793,0.153737,20.556,14.279,14.279,14.278,2,yes,20.556;20.555,"mad(atanFast4(x * c.z), c.x, c.y)","ShaderFastMathLib atanFast4: |x| <= 1 only, 1.5e-3 rad off",
+lat,acos1,mul,16384,3.8529,0.229652,30.706,24.429,24.428,24.430,2,yes,30.705;30.707,"mad(acosP1(x * c.z), c.x, c.y)","Lagarde acos degree 1 (6.1e-3 rad off)",
+lat,atan5a,mad,8192,2.3529,0.280491,37.498,33.498,33.495,33.501,2,yes,37.495;37.501,"mad(atanOP5A(x), c.x, c.y)","Lagarde atan odd degree 5 alternate (1.2e-3 rad)",
+lat,atan2q,mad,8192,2.1886,0.260906,34.883,30.883,30.882,30.884,2,yes,34.882;34.884,"mad(atan2Q(x, c.z), c.x, c.y)","Lagarde atan2, first quadrant only (1.2e-3 rad)",
+lat,tan,mul,8192,2.3846,0.284267,37.908,31.630,31.628,31.633,2,yes,37.906;37.910,"mad(tan(x * c.z), c.x, c.y)","fxc: sincos + div",
+lat,sincos,add,16384,3.4942,0.208272,27.773,21.495,21.495,21.496,2,yes,27.773;27.774,"mad(sin(x) + cos(x), c.x, c.y)","sin and cos of one value",
+lat,cosh,mad,16384,3.8523,0.229617,30.658,26.658,26.655,26.660,2,yes,30.655;30.660,"mad(cosh(x), c.x, c.y)","fxc: 2 exp",
+lat,sinh,mad,16384,3.8523,0.229617,30.660,26.660,26.660,26.660,2,yes,30.660;30.660,"mad(sinh(x), c.x, c.y)","fxc: 2 exp",
+lat,tanh,mad,8192,2.7499,0.327814,43.770,39.770,39.768,39.772,2,yes,43.768;43.772,"mad(tanh(x), c.x, c.y)","fxc: exp, div",
+lat,log10,mad,16384,2.4411,0.145502,19.426,15.426,15.428,15.424,2,yes,19.428;19.424,"mad(log10(x), c.x, c.y)","fxc: log2 + mul",
+lat,radians,mad,65536,3.0645,0.045665,6.097,2.097,2.097,2.097,2,yes,6.097;6.097,"mad(radians(x), c.x, c.y)","a mul by a constant (also degrees); ~0 where merged",
+lat,ldexp,sub,16384,2.9340,0.174883,23.352,17.074,17.075,17.074,2,yes,23.352;23.351,"mad(ldexp(x, x - c.z), c.x, c.y)","x * exp2(e): exp2 + mul",
+lat,frexp,mad,16384,3.0364,0.180983,24.165,20.165,20.166,20.164,2,yes,24.166;24.164,"mad(frexpM(x), c.x, c.y)","mantissa + exponent * 0.01",
+lat,modf,mad,16384,2.7641,0.164751,21.996,17.996,17.997,17.994,2,yes,21.997;21.994,"mad(modfS(x), c.x, c.y)","fraction + integer part * 0.5",
+lat,isnan,mad,8192,2.0639,0.246040,32.851,28.851,28.852,28.851,2,yes,32.852;32.851,"mad(isnan(x) ? c.z : x, c.x, c.y)","ne + movc (a compiler may drop it)",
+lat,isinf,mad,8192,2.2908,0.273085,36.465,32.465,32.465,32.465,2,yes,36.465;36.465,"mad(isinf(x) ? c.z : x, c.x, c.y)","abs, eq + movc",
+lat,isfinite,mad,8192,2.2907,0.273077,36.462,32.462,32.462,32.462,2,yes,36.462;36.462,"mad(isfinite(x) ? x : c.z, c.x, c.y)","HLSL isfinite + select",
+lat,mod,mad,16384,2.9456,0.175570,23.439,19.439,19.441,19.438,2,yes,23.441;23.438,"mad(x - c.z * floor(x / c.z), c.x, c.y)","GLSL mod (floor-based): div, floor, fma",
+lat,asinh,mad,8192,2.4666,0.294044,39.262,35.262,35.261,35.264,2,yes,39.261;39.264,"mad(log(x + sqrt(mad(x, x, 1.0))), c.x, c.y)","GLSL asinh: log(x + sqrt(x x + 1))",
+lat,acosh,mad,8192,2.4665,0.294031,39.260,35.260,35.260,35.260,2,yes,39.260;39.260,"mad(log(x + sqrt(mad(x, x, -1.0))), c.x, c.y)","GLSL acosh: log(x + sqrt(x x - 1))",
+lat,atanh,mad,8192,2.4552,0.292679,39.081,35.081,35.080,35.081,2,yes,39.080;39.081,"mad(0.5 * log((1.0 + x * c.z) / (1.0 - x * c.z)), c.x, c.y)","GLSL atanh: 0.5 log((1 + x) / (1 - x))",
+lat,any3or,mad,16384,2.6620,0.158670,21.186,17.186,17.187,17.185,2,yes,21.187;21.185,"mad((x - c.z != 0.0 || x - c.w != 0.0 || x * c.z - c.w != 0.0) ? x : c.z, c.x, c.y)","3 subs, 3 compares, 2 ors, select",
+lat,all3and,mad,8192,1.3330,0.158911,21.218,17.218,17.218,17.218,2,yes,21.218;21.218,"mad((x - c.z != 0.0 && x - c.w != 0.0 && x * c.z - c.w != 0.0) ? x : c.z, c.x, c.y)","all(): 3 subs, 3 compares, 2 ands, select",
+lat,any3abs,mad,16384,2.7018,0.161042,21.503,17.503,17.504,17.502,2,yes,21.504;21.502,"mad(abs(x - c.z) + abs(x - c.w) + abs(x * c.z - c.w) != 0.0 ? x : c.z, c.x, c.y)","3 subs, 2 adds of abs, 1 compare, select",
+lat,any3max,mad,16384,2.9513,0.175912,23.489,19.489,19.488,19.490,2,yes,23.488;23.490,"mad(max(max(abs(x - c.z), abs(x - c.w)), abs(x * c.z - c.w)) != 0.0 ? x : c.z, c.x, c.y)","3 subs, max3 of abs, 1 compare, select",
+lat,any4or,mad,16384,2.8833,0.171858,22.947,18.947,18.947,18.947,2,yes,22.947;22.947,"mad((x - c.z != 0.0 || x - c.w != 0.0 || x * c.z - c.w != 0.0 || x * c.w - c.z != 0.0) ? x : c.z, c.x, c.y)","4 subs, 4 compares, 3 ors, select",
+lat,any4pairs,mad,16384,2.7134,0.161732,21.594,17.594,17.597,17.592,2,yes,21.597;21.592,"mad((abs(x - c.z) != -abs(x - c.w) || abs(x * c.z - c.w) != -abs(x * c.w - c.z)) ? x : c.z, c.x, c.y)","4 subs, 2 pair compares, 1 or, select",
+lat,any4max3,mad,16384,3.0136,0.179626,23.984,19.984,19.982,19.986,2,yes,23.982;23.986,"mad(max(max(abs(x - c.z), abs(x - c.w)), abs(x * c.z - c.w)) != -abs(x * c.w - c.z) ? x : c.z, c.x, c.y)","4 subs, max3 of abs, 1 compare, select",
+lat,any4abs,mad,16384,2.7887,0.166222,22.225,18.225,18.225,18.225,2,yes,22.225;22.225,"mad(abs(x - c.z) + abs(x - c.w) + (abs(x * c.z - c.w) + abs(x * c.w - c.z)) != 0.0 ? x : c.z, c.x, c.y)","4 subs, 3 adds of abs, 1 compare, select",
+lat,f16round,mad,32768,2.8605,0.085248,11.383,7.383,7.384,7.382,2,yes,11.384;11.382,"mad(f16tof32(f32tof16(x)), c.x, c.y)","f32tof16 + f16tof32",
+lat,f32tof16,bitor,16384,2.6622,0.158677,21.187,13.422,13.419,13.424,2,yes,21.186;21.189,"mad(asfloat(f32tof16(x) + 0x3f800000u), c.x, c.y)","f32tof16 + iadd",
+lat,f16tof32,bitor,32768,2.8604,0.085248,11.383,3.617,3.616,3.618,2,yes,11.382;11.383,"mad(f16tof32(asuint(x) & 0x3bffu), c.x, c.y)","iand + f16tof32 (finite halves)",
+lat,degrees,mad,65536,3.0645,0.045665,6.097,2.097,2.097,2.097,2,yes,6.097;6.097,"mad(degrees(x), c.x, c.y)","a mul by a constant, like radians",
+lat,bitcast,mad,65536,2.0103,0.029956,4.000,-0.000,0.000,-0.000,2,yes,4.000;4.000,"mad(asfloat(asint(x)), c.x, c.y)","asint / asfloat: free",
+lat,ixmul,mad,65536,3.7672,0.056136,7.496,3.496,3.496,3.496,2,yes,7.496;7.496,"(x ^ asuint(c.y)) * asuint(c.x)","xor + imul (the integer base until 0.7.4)",
+lat,iadd,int,65536,3.2004,0.047690,6.368,-1.128,-1.128,-1.127,2,yes,6.368;6.368,"((x + asuint(c.z)) ^ asuint(c.y)) + asuint(c.x)","",
+lat,imul,int,32768,2.7923,0.083216,11.112,3.616,3.616,3.616,2,yes,11.112;11.112,"((x * asuint(c.z)) ^ asuint(c.y)) + asuint(c.x)","",
+lat,iand,int,65536,3.8353,0.057150,7.631,0.136,0.135,0.136,2,yes,7.631;7.632,"((x & asuint(c.z)) ^ asuint(c.y)) + asuint(c.x)","NVIDIA: LOP3 can merge it with the xor",
+lat,imin,int,32768,2.7923,0.083217,11.112,3.616,3.616,3.616,2,yes,11.112;11.112,"(min(x, asuint(c.z)) ^ asuint(c.y)) + asuint(c.x)","umin",
+lat,ishr,int,32768,2.6109,0.077812,10.389,2.894,2.894,2.893,2,yes,10.390;10.388,"((x ^ (x >> 13)) ^ asuint(c.y)) + asuint(c.x)","ushr + xor",
+lat,irot,int,32768,3.6991,0.110241,14.721,7.225,7.225,7.226,2,yes,14.720;14.721,"(((x << 7) | (x >> 25)) ^ asuint(c.y)) + asuint(c.x)","rotate: shl, shr, or (or one funnel shift / alignbit)",
+lat,popc,iadd,16384,2.9457,0.175580,23.445,17.077,17.081,17.073,2,yes,23.448;23.442,"((x + countbits(x)) ^ asuint(c.y)) + asuint(c.x)","countbits",
+lat,fbh,iadd,16384,3.8524,0.229618,30.658,24.290,24.286,24.293,2,yes,30.654;30.661,"((x + firstbithigh(x)) ^ asuint(c.y)) + asuint(c.x)","firstbithigh",
+lat,bitrev,int,16384,2.6620,0.158668,21.187,13.691,13.692,13.691,2,yes,21.188;21.187,"(reversebits(x) ^ asuint(c.y)) + asuint(c.x)","reversebits",
+lat,fbl,iadd,8192,2.2907,0.273071,36.461,30.093,30.094,30.093,2,yes,36.462;36.461,"((x + firstbitlow(x)) ^ asuint(c.y)) + asuint(c.x)","firstbitlow",
+lat,ishl,int,32768,2.7925,0.083224,11.113,3.617,3.616,3.618,2,yes,11.112;11.113,"((x ^ (x << 11)) ^ asuint(c.y)) + asuint(c.x)","shl + xor",
+lat,ineg,int,65536,3.2004,0.047690,6.368,-1.128,-1.128,-1.127,2,yes,6.367;6.368,"(asuint(-asint(x)) ^ asuint(c.y)) + asuint(c.x)","integer negate",
+lat,iabs,int,32768,3.6992,0.110244,14.720,7.225,7.225,7.225,2,yes,14.721;14.720,"(asuint(abs(asint(x))) ^ asuint(c.y)) + asuint(c.x)","integer abs",
+lat,bfe,int,32768,3.3364,0.099432,13.276,5.781,5.780,5.782,2,yes,13.276;13.277,"(((x >> 5) & 0xffu) ^ asuint(c.y)) + asuint(c.x)","shr + and: one bitfield extract?",
+lat,xor3,int,32768,3.8013,0.113286,15.127,7.631,7.632,7.631,2,yes,15.127;15.127,"((x ^ (x >> 7) ^ (x << 11)) ^ asuint(c.y)) + asuint(c.x)","2 shifts + 2 xors: v_xor3, LOP3",
+lat,or3,int,32768,3.8012,0.113284,15.127,7.631,7.631,7.631,2,yes,15.127;15.127,"((x | (x >> 7) | (x << 11)) ^ asuint(c.y)) + asuint(c.x)","2 shifts + 2 ors: v_or3, LOP3",
+lat,andor,int,32768,3.8013,0.113286,15.125,7.630,7.631,7.628,2,yes,15.127;15.124,"(((x & (x >> 7)) | (x << 11)) ^ asuint(c.y)) + asuint(c.x)","2 shifts, and, or: v_and_or, LOP3",
+lat,bitsel,int,32768,3.8012,0.113284,15.127,7.631,7.632,7.630,2,yes,15.128;15.126,"(((x & (x >> 7)) | (~x & (x << 11))) ^ asuint(c.y)) + asuint(c.x)","bit select (and, not, and, or): v_bfi, LOP3",
+lat,maj3,int,32768,3.8125,0.113621,15.171,7.676,7.676,7.675,2,yes,15.172;15.171,"((((x & (x >> 7)) | (x & (x << 11))) | ((x >> 7) & (x << 11))) ^ asuint(c.y)) + asuint(c.x)","majority (3 ands, 2 ors): LOP3",
+lat,iadd3,int,32768,3.6993,0.110247,14.721,7.226,7.226,7.225,2,yes,14.722;14.721,"((x + (x >> 7) + (x << 11)) ^ asuint(c.y)) + asuint(c.x)","2 shifts + 2 adds: IADD3, v_add3",
+lat,lshladd,int,32768,3.5293,0.105182,14.044,6.548,6.547,6.549,2,yes,14.043;14.044,"(((x << 3) + (x >> 7)) ^ asuint(c.y)) + asuint(c.x)","shl + add: LEA, v_lshl_add",
+lat,shladd5,int,32768,2.7960,0.083326,11.111,3.615,3.614,3.616,2,yes,11.110;11.111,"(((x << 2) + x) ^ asuint(c.y)) + asuint(c.x)","fxc: imul x, 5",
+lat,addlshl,int,32768,3.6993,0.110248,14.721,7.225,7.224,7.226,2,yes,14.720;14.722,"(((x + (x >> 7)) << 3) ^ asuint(c.y)) + asuint(c.x)","add + shl: v_add_lshl",
+lat,imad,int,32768,3.6993,0.110248,14.719,7.223,7.225,7.221,2,yes,14.721;14.717,"((x * asuint(c.z) + (x >> 7)) ^ asuint(c.y)) + asuint(c.x)","imul + add: IMAD",
+lat,icmpsel,int,16384,2.4862,0.148191,19.787,12.292,12.292,12.292,2,yes,19.788;19.787,"((x > asuint(c.z) ? x : ~x) ^ asuint(c.y)) + asuint(c.x)","ult, not, movc",
+lat,udiv,int,4096,2.3616,0.563057,75.185,67.689,67.692,67.686,2,yes,75.188;75.181,"((x / ((asuint(c.z) >> 24) | 1u)) ^ asuint(c.y)) + asuint(c.x)","unsigned divide (no instruction on most GPUs), plus shr, or",
+lat,umod,int,4096,2.4751,0.590115,78.789,71.293,71.296,71.291,2,yes,78.792;78.786,"((x % ((asuint(c.z) >> 24) | 1u)) ^ asuint(c.y)) + asuint(c.x)","unsigned modulo",
+lat,idiv,int,4096,2.8860,0.688065,91.872,84.376,84.378,84.375,2,yes,91.874;91.870,"(asuint(asint(x) / (asint(asuint(c.z) >> 24) | 1)) ^ asuint(c.y)) + asuint(c.x)","signed divide",
+lat,imod,int,4096,2.9129,0.694496,92.730,85.234,85.230,85.238,2,yes,92.726;92.734,"(asuint(asint(x) % (asint(asuint(c.z) >> 24) | 1)) ^ asuint(c.y)) + asuint(c.x)","signed modulo",
+lat,umodc16,int,65536,3.8355,0.057154,7.631,0.136,0.136,0.135,2,yes,7.632;7.631,"((x % 16u) ^ asuint(c.y)) + asuint(c.x)","fxc: and",
+lat,imodc16,int,16384,3.2175,0.191779,25.606,18.110,18.109,18.112,2,yes,25.604;25.608,"(asuint(asint(x) % 16) ^ asuint(c.y)) + asuint(c.x)","fxc: and, imax, and, ineg, movc",
+lat,udivc16,int,32768,2.6110,0.077813,10.390,2.894,2.894,2.895,2,yes,10.390;10.390,"((x / 16u) ^ asuint(c.y)) + asuint(c.x)","fxc: ushr",
+lat,idivc16,int,16384,3.2175,0.191776,25.607,18.112,18.112,18.112,2,yes,25.607;25.607,"(asuint(asint(x) / 16) ^ asuint(c.y)) + asuint(c.x)","fxc: xor, and, imax, ushr, ineg, movc",
+lat,umodc7,int,16384,3.4725,0.206979,27.636,20.140,20.140,20.139,2,yes,27.636;27.635,"((x % 7u) ^ asuint(c.y)) + asuint(c.x)","fxc: udiv",
+lat,imodc7,int,8192,2.6535,0.316322,42.238,34.742,34.743,34.742,2,yes,42.239;42.237,"(asuint(asint(x) % 7) ^ asuint(c.y)) + asuint(c.x)","fxc: udiv + sign handling",
+lat,udivc7,int,16384,2.9284,0.174547,23.307,15.811,15.811,15.811,2,yes,23.307;23.306,"((x / 7u) ^ asuint(c.y)) + asuint(c.x)","fxc: udiv",
+lat,idivc7,int,8192,2.4268,0.289291,38.627,31.132,31.131,31.132,2,yes,38.627;38.628,"(asuint(asint(x) / 7) ^ asuint(c.y)) + asuint(c.x)","fxc: udiv + sign handling",
+lat,idivs16,int,16384,2.0329,0.121169,16.179,8.684,8.684,8.683,2,yes,16.180;16.179,"(asuint((asint(x) + asint(uint(asint(x) >> 31) >> 28)) >> 4) ^ asuint(c.y)) + asuint(c.x)","x / 16 for any int: add, ishr, ushr, ishr",
+lat,imods16,int,16384,2.5769,0.153597,20.509,13.013,13.012,13.015,2,yes,20.507;20.510,"(asuint(asint(x) - ((asint(x) + asint(uint(asint(x) >> 31) >> 28)) & -16)) ^ asuint(c.y)) + asuint(c.x)","x % 16 for any int: add, ishr, ushr, and, sub",
+lat,uhi,int,32768,2.6109,0.077810,10.390,2.894,2.894,2.895,2,yes,10.389;10.391,"((x >> 16) ^ asuint(c.y)) + asuint(c.x)","base: x below 65536",
+lat,udivs,uhi,4096,2.6180,0.624191,83.335,72.945,72.954,72.935,2,yes,83.343;83.326,"(((x >> 16) / ((asuint(c.z) >> 24) | 1u)) ^ asuint(c.y)) + asuint(c.x)","udiv of a small value",
+lat,umods,uhi,4096,2.7314,0.651226,86.957,76.567,76.565,76.568,2,yes,86.954;86.959,"(((x >> 16) % ((asuint(c.z) >> 24) | 1u)) ^ asuint(c.y)) + asuint(c.x)","umod of a small value",
+lat,udivs7,uhi,16384,3.3931,0.202245,27.005,16.615,16.615,16.614,2,yes,27.005;27.005,"(((x >> 16) / 7u) ^ asuint(c.y)) + asuint(c.x)","udiv by a constant, small value",
+lat,umods7,uhi,16384,3.9320,0.234363,31.336,20.945,20.947,20.943,2,yes,31.337;31.334,"(((x >> 16) % 7u) ^ asuint(c.y)) + asuint(c.x)","umod by a constant, small value",
+lat,udivm7,uhi,16384,2.2113,0.131806,17.624,7.234,7.236,7.232,2,yes,17.625;17.622,"((((x >> 16) * 9363u) >> 16) ^ asuint(c.y)) + asuint(c.x)","x / 7 as multiply and shift",
+lat,umodm7,uhi,16384,2.7546,0.164186,21.952,11.562,11.561,11.563,2,yes,21.950;21.953,"(((x >> 16) - 7u * (((x >> 16) * 9363u) >> 16)) ^ asuint(c.y)) + asuint(c.x)","x % 7 as multiply and shift",
+lat,udivf7,uhi,8192,2.3951,0.285517,38.177,27.786,27.787,27.786,2,yes,38.177;38.176,"(uint(mad(float(x >> 16), 0.14285715, 0.07142857)) ^ asuint(c.y)) + asuint(c.x)","x / 7 through float",
+lat,umodf7,uhi,8192,3.4424,0.410372,54.866,44.476,44.482,44.470,2,yes,54.872;54.861,"(uint(float(x >> 16) - 7.0 * floor(mad(float(x >> 16), 0.14285715, 0.07142857))) ^ asuint(c.y)) + asuint(c.x)","x % 7 through float",
+lat,udivvf,uhi,8192,2.5989,0.309816,41.426,31.036,31.035,31.036,2,yes,41.424;41.427,"(uint((float(x >> 16) + 0.5) * rcp(float((asuint(c.z) >> 24) | 1u))) ^ asuint(c.y)) + asuint(c.x)","x / d through float, d not constant",
+lat,umodvf,uhi,8192,3.5952,0.428587,57.308,46.917,46.915,46.919,2,yes,57.305;57.310,"(uint(float(x >> 16) - float((asuint(c.z) >> 24) | 1u) * floor((float(x >> 16) + 0.5) * rcp(float((asuint(c.z) >> 24) | 1u)))) ^ asuint(c.y)) + asuint(c.x)","x % d through float, d not constant",
+lat,itof,int,32768,2.6108,0.077809,10.389,2.893,2.893,2.894,2,yes,10.388;10.390,"(asuint(float(asint(x))) ^ asuint(c.y)) + asuint(c.x)","int -> float conversion",
+lat,utof,int,32768,2.6109,0.077810,10.390,2.894,2.894,2.894,2,yes,10.390;10.390,"(asuint(float(x)) ^ asuint(c.y)) + asuint(c.x)","uint -> float conversion",
+lat,unitf,int,32768,3.6992,0.110246,14.721,7.225,7.225,7.225,2,yes,14.721;14.720,"(asuint(asfloat((x >> 9) | 0x3f800000u) * 1.5) ^ asuint(c.y)) + asuint(c.x)","uint -> [1, 2) by bits: ushr, or, plus a mul",
+lat,ftou,unitf,16384,3.5746,0.213065,28.450,13.729,13.729,13.729,2,yes,28.451;28.450,"(uint(asfloat((x >> 9) | 0x3f800000u) * 4194304.0) ^ asuint(c.y)) + asuint(c.x)","float -> uint conversion",
+lat,ftoitof,mul,16384,3.3988,0.202586,27.051,20.774,20.772,20.775,2,yes,27.050;27.052,"mad(float(int(x * c.z) | 1), c.x, c.y)","ftoi, or, itof",
+lat,bitor,mad,65536,3.9033,0.058164,7.766,3.766,3.767,3.765,2,yes,7.767;7.765,"mad(asfloat(asuint(x) | 1u), c.x, c.y)","one int op on a float value",
+lat,signbits,sub,32768,3.5245,0.105039,14.044,7.767,7.767,7.767,2,yes,14.044;14.045,"mad(asfloat((asuint(x - c.z) & 0x80000000u) | 0x3f800000u), c.x, c.y)","+-1 from the sign bit (1 at +0, like signsel2): and, iadd",
+lat,mad16,mad,131072,3.2729,0.024385,3.252,-0.748,-0.748,-0.748,2,yes,3.252;3.252,"mad(x, (min16float)c.x, (min16float)c.y)","fp16 fma",
+lat,add16,mad16,65536,3.0913,0.046065,6.142,2.891,2.891,2.891,2,yes,6.142;6.142,"mad(x + (min16float)c.z, (min16float)c.x, (min16float)c.y)","",
+lat,mul16,mad16,131072,3.2730,0.024386,3.252,0.000,0.000,0.000,2,yes,3.252;3.252,"mad(x * (min16float)c.z, (min16float)c.x, (min16float)c.y)","",
+lat,rcp16,mad16,16384,2.1891,0.130479,17.399,14.147,14.147,14.148,2,yes,17.398;17.399,"mad(rcp(x), (min16float)c.x, (min16float)c.y)","",
+lat,sqrt16,mad16,16384,2.1891,0.130478,17.398,14.147,14.147,14.146,2,yes,17.399;17.398,"mad(sqrt(x), (min16float)c.x, (min16float)c.y)","",
+lat,exp2_16,mad16,16384,2.1890,0.130473,17.399,14.147,14.147,14.147,2,yes,17.399;17.398,"mad(exp2(x), (min16float)c.x, (min16float)c.y)","",
+lat,log2_16,mad16,16384,2.1889,0.130471,17.397,14.146,14.145,14.147,2,yes,17.396;17.399,"mad(log2(x), (min16float)c.x, (min16float)c.y)","",
+lat,max16,mad16,65536,3.7725,0.056215,7.495,4.244,4.244,4.244,2,yes,7.495;7.496,"mad(max(x, (min16float)c.z), (min16float)c.x, (min16float)c.y)","",
+lat,mad16v3,mad3v,32768,2.7963,0.083337,11.113,6.414,6.414,6.414,2,yes,11.113;11.113,"mad(x, (min16float)c.x, (min16float)c.y)","3 fp16 fmas (min16float3)",
+lat,mix16,mad,16384,2.0359,0.121348,16.179,12.179,12.182,12.176,2,yes,16.182;16.176,"mad((float)mad((min16float)x, (min16float)c.z, (min16float)c.w), c.x, c.y)","an fp16 fma between fp32 fmas",
+lat,gsbase,mad,16384,3.7726,0.224867,29.983,25.983,25.982,25.985,2,yes,29.982;29.985,"uint gi = (l + uint(x * 64.0)) & 2047u; float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","base: groupshared index, a stand-in value",
+lat,gsbase32,mad,16384,3.7726,0.224863,29.985,25.985,25.983,25.986,2,yes,29.983;29.986,"uint gi = (l * 32u + uint(x * 64.0)) & 2047u; float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","base: index with stride 32",
+lat,gsread,gsbase,8192,3.3611,0.400677,53.429,23.445,23.449,23.442,2,yes,53.430;53.427,"uint gi = (l + uint(x * 64.0)) & 2047u; float v = GS[gi]; x = mad(x, c.x, c.y + v * 0.01);","groupshared read, neighbouring lanes in neighbouring words",
+lat,gsread32,gsbase32,4096,3.1153,0.742741,99.038,69.053,69.058,69.048,2,yes,99.042;99.034,"uint gi = (l * 32u + uint(x * 64.0)) & 2047u; float v = GS[gi]; x = mad(x, c.x, c.y + v * 0.01);","lanes 32 words apart: bank conflicts",
+lat,gsbase4,mad,8192,2.7994,0.333710,44.500,40.500,40.500,40.499,2,yes,44.500;44.499,"uint gi = (l + uint(x * 64.0)) & 511u; float4 v = asfloat(((gi + uint4(0, 1, 2, 3)) & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + dot(v, 0.01));","base: float4 index, a stand-in value",
+lat,gsread4,gsbase4,4096,2.3099,0.550716,73.437,28.937,28.935,28.940,2,yes,73.435;73.440,"uint gi = (l + uint(x * 64.0)) & 511u; float4 v = GS4[gi]; x = mad(x, c.x, c.y + dot(v, 0.01));","groupshared float4 read, neighbouring lanes in neighbouring float4s",
+lat,gswrite,gsbase,16384,3.9658,0.236379,31.519,1.536,1.536,1.536,2,yes,31.518;31.521,"uint gi = (l + uint(x * 64.0)) & 2047u; GS[gi] = x; float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","groupshared write",
+lat,gswrite32,gsbase32,8192,3.0805,0.367224,48.967,18.982,18.986,18.979,2,yes,48.969;48.964,"uint gi = (l * 32u + uint(x * 64.0)) & 2047u; GS[gi] = x; float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","bank conflicts",
+lat,gswriteread,gsbase,8192,3.7669,0.449049,59.880,29.897,29.898,29.896,2,yes,59.880;59.880,"uint gi = (l + uint(x * 64.0)) & 2047u; GS[gi] = x; float v = GS[gi ^ 1u]; x = mad(x, c.x, c.y + v * 0.01);","write, then read the neighbour's word",
+lat,barrier,gswrite,8192,2.3452,0.279566,37.279,5.760,5.760,5.759,2,yes,37.278;37.280,"uint gi = (l + uint(x * 64.0)) & 2047u; GS[gi] = x; GroupMemoryBarrierWithGroupSync(); float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","barrier() after a groupshared write",
+lat,groupbarrier,gswrite,8192,2.8334,0.337765,45.041,13.522,13.523,13.521,2,yes,45.041;45.042,"uint gi = (l + uint(x * 64.0)) & 2047u; GS[gi] = x; GroupMemoryBarrier(); float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","groupMemoryBarrier() after a write",
+lat,membarrier,gswrite,2048,2.4318,1.159554,154.622,123.103,123.106,123.100,2,yes,154.624;154.620,"uint gi = (l + uint(x * 64.0)) & 2047u; GS[gi] = x; AllMemoryBarrier(); float v = asfloat((gi & 1023u) | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","memoryBarrier() after a write",
+lat,atombase,mad,16384,2.4049,0.143343,19.113,15.113,15.113,15.114,2,yes,19.113;19.114,"uint o = asuint(x) & 255u; x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","base: the atomic's stand-in",
+lat,aAdd,atombase,8192,2.9271,0.348936,46.525,27.411,27.414,27.408,2,yes,46.528;46.522,"uint o; InterlockedAdd(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicAdd",
+lat,aAdd1,atombase,2048,3.6961,1.762451,235.007,215.893,215.908,215.879,2,yes,235.021;234.992,"uint o; InterlockedAdd(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicAdd, 64 threads on one address",
+lat,aAnd,atombase,8192,2.9273,0.348967,46.532,27.418,27.417,27.420,2,yes,46.531;46.533,"uint o; InterlockedAnd(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicAnd",
+lat,aAnd1,atombase,4096,2.8277,0.674168,89.893,70.780,70.782,70.778,2,yes,89.895;89.891,"uint o; InterlockedAnd(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicAnd, 64 threads on one address",
+lat,aOr,atombase,8192,2.9270,0.348927,46.528,27.415,27.416,27.413,2,yes,46.529;46.527,"uint o; InterlockedOr(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicOr",
+lat,aOr1,atombase,4096,2.8278,0.674198,89.896,70.783,70.782,70.783,2,yes,89.895;89.897,"uint o; InterlockedOr(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicOr, 64 threads on one address",
+lat,aXor,atombase,8192,2.9273,0.348957,46.532,27.418,27.425,27.412,2,yes,46.538;46.525,"uint o; InterlockedXor(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicXor",
+lat,aXor1,atombase,4096,2.8278,0.674210,89.899,70.786,70.788,70.783,2,yes,89.902;89.896,"uint o; InterlockedXor(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicXor, 64 threads on one address",
+lat,aMin,atombase,8192,2.9270,0.348923,46.526,27.413,27.415,27.410,2,yes,46.529;46.523,"uint o; InterlockedMin(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicMin",
+lat,aMin1,atombase,4096,2.8279,0.674221,89.898,70.784,70.782,70.786,2,yes,89.896;89.899,"uint o; InterlockedMin(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicMin, 64 threads on one address",
+lat,aMax,atombase,8192,2.9270,0.348923,46.525,27.411,27.413,27.410,2,yes,46.527;46.523,"uint o; InterlockedMax(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicMax",
+lat,aMax1,atombase,4096,2.8276,0.674156,89.893,70.779,70.779,70.779,2,yes,89.892;89.893,"uint o; InterlockedMax(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicMax, 64 threads on one address",
+lat,aXchg,atombase,8192,2.9271,0.348940,46.529,27.416,27.415,27.416,2,yes,46.528;46.530,"uint o; InterlockedExchange(GSI[l], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicExchange",
+lat,aXchg1,atombase,4096,2.8279,0.674229,89.900,70.787,70.798,70.775,2,yes,89.911;89.889,"uint o; InterlockedExchange(GSI[0], asuint(x) & 255u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicExchange, 64 threads on one address",
+lat,aCmpXchg,atombase,8192,3.1088,0.370600,49.415,30.301,30.305,30.298,2,yes,49.418;49.412,"uint o; InterlockedCompareExchange(GSI[l], asuint(x) & 255u, 7u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicCompareExchange",
+lat,aCmpXchg1,atombase,2048,2.1892,1.043877,139.191,120.078,120.089,120.066,2,yes,139.203;139.180,"uint o; InterlockedCompareExchange(GSI[0], asuint(x) & 255u, 7u, o); x = mad(x, c.x, c.y + float(o & 255u) * 1e-6);","atomicCompareExchange, 64 threads on one address",
+lat,arraybase,mad,16384,3.7724,0.224855,29.983,25.983,25.984,25.982,2,yes,29.984;29.982,"uint ai = (uint(x * 64.0) + l) & 15u; float v = asfloat(ai | 0x3f000000u); x = mad(x, c.x, c.y + v * 0.01);","base: array index, a stand-in value",
+lat,arrayread,arraybase,8192,3.8121,0.454435,60.599,30.616,30.613,30.618,2,yes,60.597;60.600,"uint ai = (uint(x * 64.0) + l) & 15u; float v = A[ai]; x = mad(x, c.x, c.y + v * 0.01);","float A[16][i], i differs per lane",
+lat,arraywrite,arraybase,4096,2.0840,0.496853,66.250,36.267,36.260,36.275,2,yes,66.244;66.256,"uint ai = (uint(x * 64.0) + l) & 15u; A[ai] = x; float v = A[ai ^ 1u]; x = mad(x, c.x, c.y + v * 0.01);","A[i] = x, then a read",
+lat,constarray,arraybase,2048,2.7298,1.301666,173.571,143.588,143.596,143.580,2,yes,173.580;173.562,"uint ai = (uint(x * 64.0) + l) & 15u; float v = K[ai]; x = mad(x, c.x, c.y + v * 0.01);","static const float K[16][i]",
+lat,selectboth,mad,4096,2.3369,0.557171,74.299,70.299,70.297,70.301,2,yes,74.297;74.301,"bool sel = ((asuint(c.w) ^ g) & 1u) != 0; float v = sel ? sin(sin(sin(sin(x)))) : cos(cos(cos(cos(x)))); x = mad(v, c.x, c.y);","4 sin and 4 cos computed, one result picked",
+lat,branchuni,mad,4096,2.7252,0.649742,86.639,82.639,82.635,82.643,2,yes,86.635;86.643,"bool sel = ((asuint(c.w) ^ g) & 1u) != 0; float v; [branch] if (sel) v = sin(sin(sin(sin(x)))); else v = cos(cos(cos(cos(x)))); x = mad(v, c.x, c.y);","a branch, one side per group",
+lat,branchdiv,mad,2048,2.4352,1.161217,154.835,150.835,150.840,150.830,2,yes,154.840;154.830,"bool sel = ((asuint(c.w) ^ l) & 1u) != 0; float v; [branch] if (sel) v = sin(sin(sin(sin(x)))); else v = cos(cos(cos(cos(x)))); x = mad(v, c.x, c.y);","a branch, both sides in every group",
+lat,int,mad,65536,3.7672,0.056136,7.496,3.496,3.496,3.496,2,yes,7.496;7.496,"(x ^ asuint(c.y)) + asuint(c.x)","integer xor + add, alone",
+lat,rcp1,mad,16384,2.1832,0.130128,17.351,13.351,13.351,13.351,2,yes,17.351;17.351,"rcp(x + c.x)","add + rcp, alone",
+lat,minmax1,mad,65536,3.7723,0.056212,7.496,3.496,3.496,3.496,2,yes,7.496;7.496,"max(min(x, c.z), c.w)","min + max, alone",
+lat,cvt1,mad,65536,3.7716,0.056202,7.494,3.494,3.494,3.494,2,yes,7.494;7.494,"asuint(float(x) * 0.7)","uint -> float + mul, alone",
+lat,half1,mad,131072,3.2733,0.024388,3.252,-0.748,-0.748,-0.748,2,yes,3.252;3.252,"mad(x, (min16float)c.x, (min16float)c.y)","fp16 fma, alone",
+lat,fma+fma,mad,65536,2.0131,0.029998,4.000,0.000,0.000,0.000,2,yes,4.000;4.000,"mad(x, c.x, c.y)","control: the same fma on both halves",
+lat,fma+int,int,65536,2.0132,0.029999,4.000,-3.495,-3.496,-3.495,2,yes,4.000;4.001,"mad(x, c.x, c.y)","fma beside integer ops",
+lat,fma+rcp,rcp1,65536,2.0130,0.029996,4.000,-13.352,-13.351,-13.352,2,yes,4.000;3.999,"mad(x, c.x, c.y)","fma beside the transcendental unit",
+lat,fma+minmax,minmax1,65536,2.0130,0.029996,4.000,-3.496,-3.496,-3.496,2,yes,4.000;4.000,"mad(x, c.x, c.y)","fma beside min / max",
+lat,fma+cvt,cvt1,65536,2.0131,0.029997,4.000,-3.494,-3.494,-3.494,2,yes,4.000;4.000,"mad(x, c.x, c.y)","fma beside conversions",
+lat,fma+half,half1,65536,2.0130,0.029996,4.000,0.748,0.748,0.748,2,yes,4.000;4.000,"mad(x, c.x, c.y)","fp32 fma beside fp16 fma",
+lat,fma4+rcp,rcp1,65536,2.0131,0.029998,4.000,-13.351,-13.351,-13.351,2,yes,4.000;4.000,"mad(x, c.x, c.y)","4 fmas beside 1 rcp (VLIW5: one bundle)",
+lat,ilp1,mad,65536,2.0130,0.029997,4.000,0.000,0.000,-0.000,2,yes,4.000;4.000,"mad(x, c.x, c.y)","1 chain per thread",
+lat,ilp2,mad,65536,2.0131,0.029998,4.000,0.000,-0.000,0.000,2,yes,4.000;4.000,"mad(x, c.x, c.y)","2 chains per thread",
+lat,ilp3,mad,65536,2.0132,0.029998,4.000,0.000,0.001,0.000,2,yes,4.001;4.000,"mad(x, c.x, c.y)","3 chains per thread",
+lat,ilp4,mad,65536,2.0131,0.029997,4.000,0.000,0.000,-0.000,2,yes,4.000;4.000,"mad(x, c.x, c.y)","4 chains per thread",
+lat,ilp5,mad,65536,2.0130,0.029996,4.000,-0.000,-0.000,0.000,2,yes,4.000;4.000,"mad(x, c.x, c.y)","5 chains per thread",
+lat,ilp6,mad,65536,2.0130,0.029996,4.000,-0.000,-0.000,-0.000,2,yes,4.000;4.000,"mad(x, c.x, c.y)","6 chains per thread",
+lat,sqmax-od,mad,32768,2.6260,0.078261,10.436,6.436,6.436,6.437,2,yes,10.436;10.437,"mad(max(x * x, x), c.x, c.y)","fxc /Od: the step as written",
+lat,scale2-od,sqmax-od,32768,2.6258,0.078256,10.436,-0.001,-0.000,-0.001,2,yes,10.436;10.435,"mad(max(x * x * 2.0, x), c.x, c.y)","fxc /Od: the step as written",
+lat,scale4-od,sqmax-od,32768,2.6258,0.078255,10.435,-0.001,-0.000,-0.001,2,yes,10.435;10.435,"mad(max(x * x * 4.0, x), c.x, c.y)","fxc /Od: the step as written",
+lat,sign-od,sub,16384,2.4442,0.145685,19.426,13.149,13.148,13.150,2,yes,19.426;19.427,"mad(sign(x - c.z), c.x, c.y)","fxc /Od: the step as written",
+lat,clamp-od,mad,32768,3.1707,0.094494,12.601,8.601,8.601,8.601,2,yes,12.601;12.601,"mad(clamp(x, c.z, c.w), c.x, c.y)","fxc /Od: the step as written",
+lat,lerp-od,mad,32768,2.7507,0.081978,10.932,6.932,6.932,6.932,2,yes,10.932;10.932,"mad(lerp(c.z, x, c.w), c.x, c.y)","fxc /Od: the step as written",
+lat,smoothstep-od,mad,16384,2.1094,0.125732,16.765,12.765,12.767,12.762,2,yes,16.767;16.762,"mad(smoothstep(c.z, c.w, x), c.x, c.y)","fxc /Od: the step as written",
+lat,fmod-od,mad,8192,2.2599,0.269396,35.923,31.923,31.924,31.923,2,yes,35.924;35.923,"mad(fmod(x, c.z), c.x, c.y)","fxc /Od: the step as written",
+lat,atan2-od,mad,4096,2.0683,0.493111,65.754,61.754,61.753,61.755,2,yes,65.753;65.755,"mad(atan2(x, c.z), c.x, c.y)","fxc /Od: the step as written",
+lat,shladd5-od,int,32768,2.7960,0.083328,11.112,3.617,3.616,3.617,2,yes,11.112;11.112,"(((x << 2) + x) ^ asuint(c.y)) + asuint(c.x)","fxc /Od: the step as written",
+lat,irot-od,int,32768,2.6143,0.077913,10.390,2.895,2.895,2.895,2,yes,10.390;10.390,"(((x << 7) | (x >> 25)) ^ asuint(c.y)) + asuint(c.x)","fxc /Od: the step as written",

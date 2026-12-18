@@ -697,3 +697,11 @@ Written by tools/site/report_intake.py (the report-intake workflow): what came i
 - upload 2: stagebench, NVIDIA GeForce RTX 3060 Ti (driver 32.0.16.2147): `docs/stagebench/nvidia-rtx-3060-ti-ps.csv` (StageBench 0.11.0)
 - upload 2: stagebench, NVIDIA GeForce RTX 3060 Ti (driver 32.0.16.2147): `docs/stagebench/nvidia-rtx-3060-ti-vs.csv` (StageBench 0.11.0)
 - upload 2: texbench, NVIDIA GeForce RTX 3060 Ti (driver 32.0.16.2147): `docs/texbench/nvidia-rtx-3060-ti.csv`, `docs/texbench/nvidia-rtx-3060-ti-order.png`, `docs/texbench/nvidia-rtx-3060-ti-order-zoom.png` (TexBench 0.11.0)
+
+## 2026-12-18 13:01 UTC
+- upload 1: opbench, NVIDIA GeForce RTX 5090 (driver 32.0.16.2147): `docs/opbench/nvidia-rtx-5090-3.csv` (OpBench 0.11.0)
+- upload 1: shaderinfo, AMD Radeon(TM) Graphics (driver AMD proprietary driver 24.30.18 (AMD proprietary shader compiler) (2.0.331)): `docs/shaderinfo/amd-radeon-0x13c0-3.txt`
+- upload 1: shaderinfo, NVIDIA GeForce RTX 5090 (driver NVIDIA 621.47 (621.47)): `docs/shaderinfo/nvidia-rtx-5090-2.txt`
+- upload 1: stagebench, NVIDIA GeForce RTX 5090 (driver 32.0.16.2147): `docs/stagebench/nvidia-rtx-5090-ps-2.csv` (StageBench 0.11.0)
+- upload 1: stagebench, NVIDIA GeForce RTX 5090 (driver 32.0.16.2147): `docs/stagebench/nvidia-rtx-5090-vs-2.csv` (StageBench 0.11.0)
+- upload 1: texbench, NVIDIA GeForce RTX 5090 (driver 32.0.16.2147): `docs/texbench/nvidia-rtx-5090-2.csv`, `docs/texbench/nvidia-rtx-5090-2-order.png`, `docs/texbench/nvidia-rtx-5090-2-order-zoom.png` (TexBench 0.11.0)
