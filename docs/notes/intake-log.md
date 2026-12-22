@@ -705,3 +705,11 @@ Written by tools/site/report_intake.py (the report-intake workflow): what came i
 - upload 1: stagebench, NVIDIA GeForce RTX 5090 (driver 32.0.16.2147): `docs/stagebench/nvidia-rtx-5090-ps-2.csv` (StageBench 0.11.0)
 - upload 1: stagebench, NVIDIA GeForce RTX 5090 (driver 32.0.16.2147): `docs/stagebench/nvidia-rtx-5090-vs-2.csv` (StageBench 0.11.0)
 - upload 1: texbench, NVIDIA GeForce RTX 5090 (driver 32.0.16.2147): `docs/texbench/nvidia-rtx-5090-2.csv`, `docs/texbench/nvidia-rtx-5090-2-order.png`, `docs/texbench/nvidia-rtx-5090-2-order-zoom.png` (TexBench 0.11.0)
+
+## 2026-12-22 14:22 UTC
+- upload 1: opbench, Intel(R) Iris(R) Graphics 540 (driver 31.0.101.2121): `docs/opbench/intel-iris-540-6.csv` (OpBench 0.11.0)
+- upload 1: shaderinfo, Intel(R) Iris(R) Graphics 540 (driver Intel Corporation Intel driver (101.2121)): `docs/shaderinfo/intel-iris-540-7.txt`
+- upload 1: shaderinfo, Intel(R) Iris(R) Graphics 540 (driver Intel Corporation Intel driver (101.2121)): `docs/shaderinfo/intel-iris-540-8.txt`
+- upload 1: stagebench, Intel(R) Iris(R) Graphics 540 (driver 31.0.101.2121): `docs/stagebench/intel-iris-540-ps-4.csv` (StageBench 0.11.0)
+- upload 1: stagebench, Intel(R) Iris(R) Graphics 540 (driver 31.0.101.2121): `docs/stagebench/intel-iris-540-vs-4.csv` (StageBench 0.11.0)
+- upload 1: texbench, Intel(R) Iris(R) Graphics 540 (driver 31.0.101.2121): `docs/texbench/intel-iris-540-6.csv`, `docs/texbench/intel-iris-540-6-order.png`, `docs/texbench/intel-iris-540-6-order-zoom.png` (TexBench 0.11.0)
