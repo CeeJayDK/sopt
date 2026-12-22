@@ -66,9 +66,10 @@ struct ConstPool {
 
 // Scalars: a few basics plus, for every constant (component) c of the target, c, -c,
 // c^2 and 1/c. Vector constants of the target are leaves as they are.
-ConstPool constantPool(const Expr& target, bool bits) {
+ConstPool constantPool(const Expr& target, bool bits, bool more) {
   ConstPool p;
   std::vector<float> pool = {0.0f, 0.5f, 1.0f, 2.0f, -1.0f};
+  if (more) pool.insert(pool.end(), {-2.0f, -0.5f});
   // Integer constants (bit tricks): the float format's masks and fields, shift counts, and
   // the classic magic numbers (fast rsqrt / rcp / sqrt seeds); then the target's own.
   if (bits) {
@@ -1334,7 +1335,10 @@ Enumerator::Prep Enumerator::prepare(const Item& it, Entry& e, float* out) const
     // c / v is a scaled 1 / v: keep only the reciprocal itself.
     if (op == Op::Div && nonConst == 1 && ea[0].isConst && !isConst(0, 1.0f)) return Prep::AffinePruned;
     if (step) {
-      if (oi.arity == 3 || ea[base].affine || flip) return Prep::AffinePruned;
+      // --affine-leaves: mad(leaf, p, q); p = 0, 1 or q = 0 is a cheaper op.
+      const bool leafMad = cfg_.affineLeaves && op == Op::Mad && base < 2 && ea[base].cost == 0 && !isConst(2, 0.0f) &&
+                           !isConst(1 - base, 0.0f) && !isConst(1 - base, 1.0f);
+      if ((oi.arity == 3 && !leafMad) || ea[base].affine || flip) return Prep::AffinePruned;
       affine = true;
     }
   }
@@ -1605,7 +1609,7 @@ std::vector<Candidate> Enumerator::run(SearchStats& stats) {
       insert(s, fpOf(vec) + k * n_, stats);
     }
   }
-  const ConstPool pool = constantPool(prog_.target, cfg_.bits);
+  const ConstPool pool = constantPool(prog_.target, cfg_.bits, cfg_.moreConsts);
   for (float cv : pool.scalars) addConst(Type::Float, &cv, stats);
   for (const auto& [t, v] : pool.vectors) addConst(t, v.data(), stats);
   for (uint32_t u : pool.uints) {

@@ -78,6 +78,21 @@ TEST(inner_rsqrt_affine) { expectRewrite("rsqrt_affine.sopt", true, 50'000, null
 TEST(inner_depth_rdna3) {
   expectRewrite("depth_reversed.sopt", true, 50'000, &costRdna3Rga(), nullptr, true);
 }
+// --affine-leaves, --more-consts: mad(y, mad(x, -2.0, 1.0), x) needs a two-constant mad inside a mad.
+TEST(affine_leaves_inside_product) {
+  const Program p = parseProgram(
+      "input x : float in [0, 2.5]\ninput y : float in [0, 2.5]\noutput r = -x * y + -x * y + x + y\nbudget r : rel 1e-6\n");
+  Options opt;
+  opt.v1Points = 1u << 14;
+  opt.search.maxBank = 300'000;
+  opt.search.affine = true;
+  opt.search.overflow = opt.search.sharedLeaves = opt.search.topDown = opt.search.twoPhase = false;
+  opt.subtrees = opt.cuts = opt.library = false;
+  opt.search.affineLeaves = opt.search.moreConsts = true;
+  opt.search.model = &costNvidiaAmpere();
+  const RunResult r = optimize(p, opt);
+  CHECK(!r.accepted.empty() && r.accepted[0].cost <= 8);
+}
 // rdna3 with its default order (search): sqrt at half order cost is reached
 // after two-input products (plain rdna3 order stops before it).
 TEST(order_rdna3_search_sqrt_product) {

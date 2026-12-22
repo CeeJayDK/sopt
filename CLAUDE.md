@@ -25,7 +25,7 @@ go there or in the topic's own doc; CLAUDE.md keeps only rules, commands, layout
 - Fewer instructions at equal measured speed are still better (less power; faster once the bottleneck moves).
 - When asking the owner to test or download something, repeat the links in that message (CI run / artifact links).
 - Versions: raise the last digit of `project(sopt VERSION ...)` in CMakeLists.txt for every build sent to the owner or
-  testers (now 0.11.3: draft release 2026-12-16; 0.11.0 released 2026-11-30); the next test build is 0.11.4.
+  testers (now 0.11.4, test build; 0.11.3 draft release 2026-12-16; 0.11.0 released 2026-11-30); the next test build is 0.11.5.
 - CHANGELOG.md: one `## <version>` section per release, add to the top section as things land (release.yml copies it).
   Changelog, release notes and README.md are for laymen (owner, 2026-10-10): plain English, short, what changes for the
   user, no option names or internals (those go in docs/notes/history.md, docs/technical.md).
@@ -171,7 +171,8 @@ The scheduled check is disabled (trigger trig_01RggLdp3vQTNdxhpVXZhXFa, owner 20
    fixing causes, not by relying on seed luck. Default since 2026-11-08: keep stage-2 survivors across a CEGIS restart,
    full time per restart (--no-keep-survivors / --no-full-restarts). Off: --fp-coincidence (fixed, small plus),
    --td-spread (small plus), --fp-more (mixed), --td-pairs, --td-random-points (worse), --library-regroup (rarely finds
-   anything). --seeds 3 still wins ~68 written regions on top of the defaults: next, find the cause behind those.
+   anything). Off, being tested on the corpus: --affine-leaves, --more-consts
+   (forms the bank could not hold; history 2026-12-22).
 7. sign() fast forms: 383 reports (2026-12-16): mad(saturate(mad(x, 1e38, 0.5)), 2.0, -1.0) is the cheapest nearly
    everywhere, clamp(x * 1e38, -1.0, 1.0) on Turing (12 against 16) and in AMD vertex shaders; the select form is dropped.
    Open: the Turing models price clamp = sign (8), so sopt does not offer it there (min / max run beside the fma).

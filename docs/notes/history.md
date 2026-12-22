@@ -3446,3 +3446,15 @@ clamp(x * 1e38, -1.0, 1.0) on Turing, GTX 16 and RTX 20, all stages (12.1 agains
 (about 2 less). The select form x > 0 ? 1 : (x < 0 ? -1 : 0) won in one run only (GTX 1660 #11, against 24 other runs of the card): rule removed
 from library/rewrites.txt. signsel2 and signbits measure lower still, but are not sign (1 at 0). The Turing models cost sign 8, clamp form 8 and
 the saturate form 9, so sopt offers none of them there: clamp's min / max run on the ALU pipe beside the fma, which the additive model cannot show.
+
+## Search misses: what the search cannot reach, open item 9 (2026-12-22)
+The "--seeds 3 wins ~68 regions" of 2026-11-08 is from before noise share, refine 3 and more points; not valid any more. Two plain corpus
+runs of the same search now differ in 15 of 18450 regions. Eight small regions where another run found a cheaper form: given that form as a
+library rule, sopt accepts it in all eight, so the verification is not the cause. Causes found:
+- mad(v, p, q) with two constants is never stored (AffinePruned: the outer affine map is expected to supply it), so it cannot be reached
+  inside a product or a max. --affine-leaves stores it for the free leaves v.
+- -2 and -0.5 are not in the constant pool. --more-consts adds them.
+- Only time: cCamera.fxh:240, Clarity2.fx:328 (found with 4-8 s).
+- Not settled, probably regrouping with constants folded from several of the target's: WinUaeMaskGlow.fx:260 / 273, Clarity2.fx:327.
+Single runs, one seed: Vignette.fx:73 12 -> 8 (8 s), vort_ColorChanges.fxh:138 13 -> 9 and Clarity2.fx:328 37 -> 36 (4 s);
+WinUaeMaskGlow.fx:260 18 -> 20, worse (8 s: more entries per cost level). Both switches are off until a corpus A/B says otherwise.

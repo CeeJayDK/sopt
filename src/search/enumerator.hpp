@@ -42,6 +42,10 @@ struct SearchConfig {
   // tdPairs (--td-pairs N): N lookup pairs, each a pass of its own (another pair finds what one misses).
   uint32_t tdEnd = 0;
   bool tdSpread = false;
+  // --affine-leaves: v * p + q (two constants) is stored for the free leaves v: inside a product or a max the outer
+  // affine map cannot supply it. --more-consts: -2 and -0.5 are always in the constant pool (as the negated 1).
+  bool affineLeaves = false;
+  bool moreConsts = false;
   uint32_t tdPairs = 1;
   // --bound-profiles: a hit lowers the bound (and stays a hit) only when it holds under every verification profile on
   // the extra points, not the reference profile alone: the driver rejects a hit that fails another profile without a
