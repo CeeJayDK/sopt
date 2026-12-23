@@ -27,14 +27,16 @@ std::map<std::string, std::vector<std::pair<Expr, uint32_t>>> cache;
 
 std::string cacheKey(const Program& p, const Options& o) {
   std::string key = toString(p.target, p.inputs);
-  char buf[160];
+  char buf[192];
   for (const auto& d : p.inputs) {
     std::snprintf(buf, sizeof(buf), "|%s %d %.9g %.9g %u %d %.9g %d", d.name.c_str(), static_cast<int>(d.type), d.lo,
                   d.hi, d.grid, d.folds() ? (d.compileTime ? 1 : 2) : 0, d.value, static_cast<int>(d.rate));
     key += buf;
   }
-  std::snprintf(buf, sizeof(buf), "|%d %.9g %d %d|%.3g|", static_cast<int>(p.budget.kind), p.budget.eps,
-                p.budget.vsExact ? 1 : 0, p.budget.errorScale ? 1 : 0, o.search.timeLimitSec);
+  std::snprintf(buf, sizeof(buf), "|%d %.9g %d %d|%.3g|%d %d %llu|", static_cast<int>(p.budget.kind),
+                p.budget.eps, p.budget.vsExact ? 1 : 0, p.budget.errorScale ? 1 : 0, o.search.timeLimitSec,
+                o.search.affineLeaves ? 1 : 0, o.search.moreConsts ? 1 : 0,  // what differs between the rounds
+                static_cast<unsigned long long>(o.seed));                    // of one region (--extra-round, --seeds)
   return key + buf + std::string(o.search.model->name);
 }
 

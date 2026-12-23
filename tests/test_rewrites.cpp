@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <filesystem>
 #include <string>
 
@@ -102,6 +103,17 @@ TEST(affine_leaves_inside_product) {
   opt.extraRound = true;
   const RunResult extra = optimize(p, opt);
   CHECK(!extra.accepted.empty() && extra.accepted[0].cost <= 8);
+  // Parts are cached per run: a search with the switches must not get the plain search's answer for the same part.
+  Options part = partOptions(opt, opt.search.timeLimitSec);
+  const auto cheapest = [&] {
+    uint32_t c = UINT32_MAX;
+    for (const auto& f : searchPart(p, part, UINT32_MAX)) c = std::min(c, f.second);
+    return c;
+  };
+  part.extraRound = false;
+  CHECK(cheapest() > 8);
+  part.search.affineLeaves = part.search.moreConsts = true;
+  CHECK(cheapest() <= 8);
 }
 // rdna3 with its default order (search): sqrt at half order cost is reached
 // after two-input products (plain rdna3 order stops before it).

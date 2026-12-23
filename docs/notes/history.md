@@ -3469,5 +3469,9 @@ runs, so line numbers moved): better regions / points, worse regions / points.
 - sopt-bench, 30 s, 26 problems: same best in 25, planted_2 10 -> 9; small complete searches take about twice as long.
 So --extra-round. First version, one round from the normal rounds' finds: 94 / 211, 13 / 85 (no switches involved in the losses: CinematicDOF
 is lost by the plain 3 s run as well), 56 of the gains missing. MartysMods_FILMGRAIN.fx:287 shows it: 9 from scratch, 13 from the finds.
-Now a second search from scratch with both switches (all its rounds), kept when it is cheaper. Costs up to twice the search time; the first
-version took 1209 job minutes on the corpus against 934 plain and 1250 for plain at 3 s.
+Then a second search from scratch with both switches (all its rounds), kept when it is cheaper: 84 / 211, 9 / 77, no better. Job minutes on the
+corpus: plain 934, first version 1209, second 1530, plain at 3 s 1250.
+The real cause of most of it (2026-12-23): the part searches (subtrees.cpp, searchPart) are cached per run and the key did not hold the
+switches, so the extra round got the plain search's parts back. Fixed: both switches and the seed are in the key. The seed had the same
+fault, so the --seeds 3 figure above also comes from shared parts. Two regions, plain / old key / fixed: BeforeAfter 22 / 22 / 18,
+Vignette 19 / 19 / 15.
