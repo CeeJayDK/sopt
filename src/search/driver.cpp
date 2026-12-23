@@ -158,7 +158,7 @@ void finish(const Program& prog, const Options& opt, RunResult& res) {
 }  // namespace
 
 RunResult optimize(const Program& progIn, const Options& opt) {
-  if ((opt.seeds > 1 || opt.refine > 1) && !opt.previousOnly) {
+  if ((opt.seeds > 1 || opt.refine > 1 || opt.extraRound) && !opt.previousOnly) {
     // --seeds: each later seed starts from the earlier seeds' finds (like a later run from sopt-cache.txt).
     // --refine: the same with one seed, until a round finds nothing cheaper.
     auto best = [](const RunResult& r) {
@@ -169,6 +169,7 @@ RunResult optimize(const Program& progIn, const Options& opt) {
     Options o = opt;
     o.seeds = 1;
     o.refine = 1;
+    o.extraRound = false;
     RunResult res;
     const auto addCounts = [](RunResult& to, const RunResult& from) {  // the report's times and counts cover every round
       to.iterations += from.iterations;
@@ -188,18 +189,25 @@ RunResult optimize(const Program& progIn, const Options& opt) {
       to.verifySec += from.verifySec;
       to.totalSec += from.totalSec;
     };
-    for (uint32_t k = 0; k < std::max(opt.seeds, opt.refine); ++k) {
-      if (opt.seeds > 1) o.seed = opt.seed + 1000003ull * k;
+    const auto round = [&](bool first) {  // true: found something cheaper
       RunResult r = optimize(progIn, o);
       for (const auto& a : r.accepted) o.previous.push_back(a.expr);
-      const bool cheaper = k == 0 || best(r) < best(res);
-      if (k == 0 || best(r) <= best(res)) {  // a later run at the same cost re-verified the earlier finds
+      const bool cheaper = first || best(r) < best(res);
+      if (first || best(r) <= best(res)) {  // a later run at the same cost re-verified the earlier finds
         addCounts(r, res);
         res = std::move(r);
       } else {
         addCounts(res, r);
       }
-      if (opt.seeds <= 1 && !cheaper) break;
+      return cheaper;
+    };
+    for (uint32_t k = 0; k < std::max(opt.seeds, opt.refine); ++k) {
+      if (opt.seeds > 1) o.seed = opt.seed + 1000003ull * k;
+      if (!round(k == 0) && opt.seeds <= 1) break;
+    }
+    if (opt.extraRound) {
+      o.search.affineLeaves = o.search.moreConsts = true;
+      round(false);
     }
     return res;
   }

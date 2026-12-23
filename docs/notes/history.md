@@ -3458,3 +3458,13 @@ library rule, sopt accepts it in all eight, so the verification is not the cause
 - Not settled, probably regrouping with constants folded from several of the target's: WinUaeMaskGlow.fx:260 / 273, Clarity2.fx:327.
 Single runs, one seed: Vignette.fx:73 12 -> 8 (8 s), vort_ColorChanges.fxh:138 13 -> 9 and Clarity2.fx:328 37 -> 36 (4 s);
 WinUaeMaskGlow.fx:260 18 -> 20, worse (8 s: more entries per cost level). Both switches are off until a corpus A/B says otherwise.
+Corpus A/B, 1 s, against a plain run (a12fb04 = 0.11.3), regions matched by package, file and code (an author updated one package between the
+runs, so line numbers moved): better regions / points, worse regions / points.
+- plain again 12 / 43, 7 / 17. Plain at 3 s 33 / 147, 9 / 76. (--seeds 3, by line: 17 / 71, 8 / 76.)
+- both switches 129 / 384, 46 / 211; --affine-leaves alone 114 / 311, 25 / 135; --more-consts alone 33 / 136, 31 / 164.
+- The best of plain and each (estimate for a round after the plain one): both 384 points, --affine-leaves 311, --more-consts 136, one round
+  each 420, plain again 43.
+- Gains: GetLinearizedDepth (ReShade.fxh:105) 13 -> 12, Vignette 15 -> 10, Glitch.fx:125 150 -> 116. Losses: CinematicDOF.fx:1054-1057
+  (sign(a) == sign(b)) 45 -> 61.
+- sopt-bench, 30 s, 26 problems: same best in 25, planted_2 10 -> 9; small complete searches take about twice as long.
+So --extra-round: the normal rounds, then one with both switches from their finds. It costs one more round where the first finds nothing.

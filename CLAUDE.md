@@ -171,8 +171,9 @@ The scheduled check is disabled (trigger trig_01RggLdp3vQTNdxhpVXZhXFa, owner 20
    fixing causes, not by relying on seed luck. Default since 2026-11-08: keep stage-2 survivors across a CEGIS restart,
    full time per restart (--no-keep-survivors / --no-full-restarts). Off: --fp-coincidence (fixed, small plus),
    --td-spread (small plus), --fp-more (mixed), --td-pairs, --td-random-points (worse), --library-regroup (rarely finds
-   anything). Off, being tested on the corpus: --affine-leaves, --more-consts
-   (forms the bank could not hold; history 2026-12-22).
+   anything). --affine-leaves, --more-consts
+   (forms the bank could not hold) win 129 regions and lose 46 as the only search, so --extra-round runs them after the
+   normal rounds: off, being tested on the corpus (history 2026-12-22).
 7. sign() fast forms: 383 reports (2026-12-16): mad(saturate(mad(x, 1e38, 0.5)), 2.0, -1.0) is the cheapest nearly
    everywhere, clamp(x * 1e38, -1.0, 1.0) on Turing (12 against 16) and in AMD vertex shaders; the select form is dropped.
    Open: the Turing models price clamp = sign (8), so sopt does not offer it there (min / max run beside the fma).

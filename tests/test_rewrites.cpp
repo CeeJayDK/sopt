@@ -84,7 +84,9 @@ TEST(affine_leaves_inside_product) {
       "input x : float in [0, 2.5]\ninput y : float in [0, 2.5]\noutput r = -x * y + -x * y + x + y\nbudget r : rel 1e-6\n");
   Options opt;
   opt.v1Points = 1u << 14;
-  opt.search.maxBank = 300'000;
+  opt.search.maxBank = 60'000;
+  opt.v2Candidates = 0;
+  opt.v3 = false;
   opt.search.affine = true;
   opt.search.overflow = opt.search.sharedLeaves = opt.search.topDown = opt.search.twoPhase = false;
   opt.subtrees = opt.cuts = opt.library = false;
@@ -92,6 +94,14 @@ TEST(affine_leaves_inside_product) {
   opt.search.model = &costNvidiaAmpere();
   const RunResult r = optimize(p, opt);
   CHECK(!r.accepted.empty() && r.accepted[0].cost <= 8);
+  // --extra-round: the same form from a normal round (which cannot reach it) and one with the switches.
+  opt.search.affineLeaves = opt.search.moreConsts = false;
+  opt.refine = 1;
+  const RunResult plain = optimize(p, opt);
+  CHECK(plain.accepted.empty() || plain.accepted[0].cost > 8);
+  opt.extraRound = true;
+  const RunResult extra = optimize(p, opt);
+  CHECK(!extra.accepted.empty() && extra.accepted[0].cost <= 8);
 }
 // rdna3 with its default order (search): sqrt at half order cost is reached
 // after two-input products (plain rdna3 order stops before it).
