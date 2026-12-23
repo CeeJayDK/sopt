@@ -172,7 +172,7 @@ The scheduled check is disabled (trigger trig_01RggLdp3vQTNdxhpVXZhXFa, owner 20
    full time per restart (--no-keep-survivors / --no-full-restarts). Off: --fp-coincidence (fixed, small plus),
    --td-spread (small plus), --fp-more (mixed), --td-pairs, --td-random-points (worse), --library-regroup (rarely finds
    anything). --affine-leaves, --more-consts
-   (forms the bank could not hold) win 129 regions and lose 46 as the only search, so --extra-round runs them after the
+   (forms the bank could not hold) win 129 regions and lose 46 as the only search, so --extra-round searches again with them after the
    normal rounds: off, being tested on the corpus (history 2026-12-22).
 7. sign() fast forms: 383 reports (2026-12-16): mad(saturate(mad(x, 1e38, 0.5)), 2.0, -1.0) is the cheapest nearly
    everywhere, clamp(x * 1e38, -1.0, 1.0) on Turing (12 against 16) and in AMD vertex shaders; the select form is dropped.

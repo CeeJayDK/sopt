@@ -189,25 +189,26 @@ RunResult optimize(const Program& progIn, const Options& opt) {
       to.verifySec += from.verifySec;
       to.totalSec += from.totalSec;
     };
-    const auto round = [&](bool first) {  // true: found something cheaper
+    for (uint32_t k = 0; k < std::max(opt.seeds, opt.refine); ++k) {
+      if (opt.seeds > 1) o.seed = opt.seed + 1000003ull * k;
       RunResult r = optimize(progIn, o);
       for (const auto& a : r.accepted) o.previous.push_back(a.expr);
-      const bool cheaper = first || best(r) < best(res);
-      if (first || best(r) <= best(res)) {  // a later run at the same cost re-verified the earlier finds
+      const bool cheaper = k == 0 || best(r) < best(res);
+      if (k == 0 || best(r) <= best(res)) {  // a later run at the same cost re-verified the earlier finds
         addCounts(r, res);
         res = std::move(r);
       } else {
         addCounts(res, r);
       }
-      return cheaper;
-    };
-    for (uint32_t k = 0; k < std::max(opt.seeds, opt.refine); ++k) {
-      if (opt.seeds > 1) o.seed = opt.seed + 1000003ull * k;
-      if (!round(k == 0) && opt.seeds <= 1) break;
+      if (opt.seeds <= 1 && !cheaper) break;
     }
-    if (opt.extraRound) {
+    if (opt.extraRound) {  // from scratch: started from the earlier finds it missed most of its gains (corpus, 2026-12-23)
       o.search.affineLeaves = o.search.moreConsts = true;
-      round(false);
+      o.previous.clear();
+      o.refine = opt.refine;
+      RunResult r = optimize(progIn, o);
+      if (best(r) < best(res)) std::swap(r, res);
+      addCounts(res, r);
     }
     return res;
   }

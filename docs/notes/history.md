@@ -3467,4 +3467,7 @@ runs, so line numbers moved): better regions / points, worse regions / points.
 - Gains: GetLinearizedDepth (ReShade.fxh:105) 13 -> 12, Vignette 15 -> 10, Glitch.fx:125 150 -> 116. Losses: CinematicDOF.fx:1054-1057
   (sign(a) == sign(b)) 45 -> 61.
 - sopt-bench, 30 s, 26 problems: same best in 25, planted_2 10 -> 9; small complete searches take about twice as long.
-So --extra-round: the normal rounds, then one with both switches from their finds. It costs one more round where the first finds nothing.
+So --extra-round. First version, one round from the normal rounds' finds: 94 / 211, 13 / 85 (no switches involved in the losses: CinematicDOF
+is lost by the plain 3 s run as well), 56 of the gains missing. MartysMods_FILMGRAIN.fx:287 shows it: 9 from scratch, 13 from the finds.
+Now a second search from scratch with both switches (all its rounds), kept when it is cheaper. Costs up to twice the search time; the first
+version took 1209 job minutes on the corpus against 934 plain and 1250 for plain at 3 s.
