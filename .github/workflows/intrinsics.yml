@@ -67,11 +67,11 @@ jobs:
           PROBLEM: ${{ matrix.problem }}
           MODEL: ${{ matrix.model }}
           SECONDS_EACH: ${{ inputs.time || '1800' }}
-        run: |
+        run: |  # --no-second-search: the longest search takes 4 of the 5 hours already (smoothstep_const)
           chmod +x build/sopt
           mkdir -p out
           build/sopt "bench/intrinsics/$PROBLEM.sopt" --time "$SECONDS_EACH" \
-            --cost-model "$MODEL" > "out/$PROBLEM.$MODEL.txt" 2>&1 || true
+            --no-second-search --cost-model "$MODEL" > "out/$PROBLEM.$MODEL.txt" 2>&1 || true
           tail -5 "out/$PROBLEM.$MODEL.txt"
       - uses: actions/upload-artifact@v7
         if: always()

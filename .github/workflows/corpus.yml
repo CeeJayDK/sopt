@@ -16,7 +16,7 @@ on:
         default: ""
       timeout:
         description: seconds per sopt-fx run before it is stopped (normal and easy each; the job stops at 6 h)
-        default: "6000"
+        default: "10000"
   schedule:
     - cron: "0 3 6 * *"  # monthly
   push:
@@ -65,7 +65,7 @@ jobs:
           ID: ${{ matrix.id }}
           SECONDS_EACH: ${{ inputs.time || '1' }}
           ARGS: ${{ inputs.args }}
-          RUN_TIMEOUT: ${{ inputs.timeout || '6000' }}
+          RUN_TIMEOUT: ${{ inputs.timeout || '10000' }}
         run: |
           chmod +x build/sopt-fx
           python3 -I tools/corpus/effect_packages.py install EffectPackages.ini "$RUNNER_TEMP/corpus" "$ID"
