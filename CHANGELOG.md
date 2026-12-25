@@ -7,6 +7,11 @@ docs/notes/history.md.
 
 ## 0.11.4
 
+### SweetOpt
+- **Finds more:** SweetOpt now searches everything a second time in a wider way and keeps the cheapest result. In a test
+  on all of ReShade's effect packages, 128 pieces of code got cheaper than before. It takes about 80% longer; add
+  `--no-second-search` if you want the shorter run.
+
 ### GPU Blueprint
 - **OpBench:** a few new tests of fast ways to compute the sign of a number, so SweetOpt can tell on which cards each
   one really is faster.

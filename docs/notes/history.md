@@ -3475,3 +3475,9 @@ The real cause of most of it (2026-12-23): the part searches (subtrees.cpp, sear
 switches, so the extra round got the plain search's parts back. Fixed: both switches and the seed are in the key. The seed had the same
 fault, so the --seeds 3 figure above also comes from shared parts. Two regions, plain / old key / fixed: BeforeAfter 22 / 22 / 18,
 Vignette 19 / 19 / 15.
+Corpus with the fixed key: 128 / 411, 8 / 81 against plain; 124 / 351, 20 / 87 against plain at 3 s; 1699 job minutes. 64 of the 81 points are
+the four CinematicDOF lines again. Default since 2026-12-25 (owner), named --no-second-search (was --extra-round, never released). Tests turn it
+off, except fx_search_and_variants and affine_leaves_inside_product, so it cannot hide what the normal search loses; intrinsics.yml too (its
+longest job, smoothstep_const, takes 4 of 5 hours). corpus.yml's limit per run is 10000 s now (was 6000).
+Open: BeforeAfter.fx stays at 22 where the switches alone reach 14. When the second search wins, the normal search's other forms are not listed.
+The gains are measured on the default model (nvidia-ampere) only.

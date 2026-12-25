@@ -158,7 +158,7 @@ void finish(const Program& prog, const Options& opt, RunResult& res) {
 }  // namespace
 
 RunResult optimize(const Program& progIn, const Options& opt) {
-  if ((opt.seeds > 1 || opt.refine > 1 || opt.extraRound) && !opt.previousOnly) {
+  if ((opt.seeds > 1 || opt.refine > 1 || opt.secondSearch) && !opt.previousOnly) {
     // --seeds: each later seed starts from the earlier seeds' finds (like a later run from sopt-cache.txt).
     // --refine: the same with one seed, until a round finds nothing cheaper.
     auto best = [](const RunResult& r) {
@@ -169,7 +169,7 @@ RunResult optimize(const Program& progIn, const Options& opt) {
     Options o = opt;
     o.seeds = 1;
     o.refine = 1;
-    o.extraRound = false;
+    o.secondSearch = false;
     RunResult res;
     const auto addCounts = [](RunResult& to, const RunResult& from) {  // the report's times and counts cover every round
       to.iterations += from.iterations;
@@ -202,7 +202,7 @@ RunResult optimize(const Program& progIn, const Options& opt) {
       }
       if (opt.seeds <= 1 && !cheaper) break;
     }
-    if (opt.extraRound) {  // from scratch: the earlier finds can hold it back (MartysMods_FILMGRAIN.fx:287: 13 against 9)
+    if (opt.secondSearch) {  // from scratch: the earlier finds can hold it back (MartysMods_FILMGRAIN.fx:287: 13 against 9)
       o.search.affineLeaves = o.search.moreConsts = true;
       o.previous.clear();
       o.refine = opt.refine;

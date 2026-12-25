@@ -25,6 +25,7 @@ void expectRewrite(const char* file, bool affine = false, size_t maxBank = 2'000
   const uint32_t expectCost = dagCost(parseExpr(expect, prog.inputs), *model, prog.inputs);
 
   Options opt;
+  opt.secondSearch = false;
   opt.v1Points = 1u << 16;
   opt.search.affine = affine;
   opt.search.maxBank = maxBank;
@@ -92,15 +93,16 @@ TEST(affine_leaves_inside_product) {
   opt.search.overflow = opt.search.sharedLeaves = opt.search.topDown = opt.search.twoPhase = false;
   opt.subtrees = opt.cuts = opt.library = false;
   opt.search.affineLeaves = opt.search.moreConsts = true;
+  opt.secondSearch = false;
   opt.search.model = &costNvidiaAmpere();
   const RunResult r = optimize(p, opt);
   CHECK(!r.accepted.empty() && r.accepted[0].cost <= 8);
-  // --extra-round: the same form from a normal round (which cannot reach it) and one with the switches.
+  // The second search: the same form from a normal search (which cannot reach it) and one with the switches.
   opt.search.affineLeaves = opt.search.moreConsts = false;
   opt.refine = 1;
   const RunResult plain = optimize(p, opt);
   CHECK(plain.accepted.empty() || plain.accepted[0].cost > 8);
-  opt.extraRound = true;
+  opt.secondSearch = true;
   const RunResult extra = optimize(p, opt);
   CHECK(!extra.accepted.empty() && extra.accepted[0].cost <= 8);
   // Parts are cached per run: a search with the switches must not get the plain search's answer for the same part.
@@ -110,7 +112,7 @@ TEST(affine_leaves_inside_product) {
     for (const auto& f : searchPart(p, part, UINT32_MAX)) c = std::min(c, f.second);
     return c;
   };
-  part.extraRound = false;
+  part.secondSearch = false;
   CHECK(cheapest() > 8);
   part.search.affineLeaves = part.search.moreConsts = true;
   CHECK(cheapest() <= 8);
@@ -137,6 +139,7 @@ TEST(shared_leaves_reuse) {
   Program p = parseProgram(
       "input c : float in [0, 16]\noutput r = pow(abs(c * 0.15 + -0.005000001), 2.0)\nbudget r : rel 1e-6\n");
   Options opt;
+  opt.secondSearch = false;
   opt.v1Points = 1u << 16;
   opt.search.timeLimitSec = 1.0;
   opt.search.sharedLeaves = true;
@@ -154,6 +157,7 @@ TEST(subtree_search) {
       "(c * 0.045 + 0.003 - 0.045))) / (0.3 * (c * 0.3 + 0.02 - 0.3)))\n"
       "budget r : rel 1e-6\n");
   Options opt;
+  opt.secondSearch = false;
   opt.v1Points = 1u << 16;
   opt.search.timeLimitSec = 1.0;
   opt.subtrees = true;
@@ -202,6 +206,7 @@ TEST(cut_points) {
   }
   CHECK(whole);
   Options opt;
+  opt.secondSearch = false;
   opt.v1Points = 1u << 16;
   opt.search.timeLimitSec = 0.5;
   opt.search.maxBank = 20000;
@@ -238,6 +243,7 @@ TEST(disk_bank) {
   // the enumeration runs tile by tile; the search must still find the same best rewrite.
   const Program p = loadProgram(std::string(SOPT_EXAMPLES_DIR) + "/rational.sopt");
   Options opt;
+  opt.secondSearch = false;
   opt.v1Points = 1u << 16;
   opt.search.timeLimitSec = 1.0;
   opt.subtrees = opt.cuts = opt.v3 = false;

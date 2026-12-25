@@ -36,7 +36,7 @@ std::string cacheKey(const Program& p, const Options& o) {
   std::snprintf(buf, sizeof(buf), "|%d %.9g %d %d|%.3g|%d %d %llu|", static_cast<int>(p.budget.kind),
                 p.budget.eps, p.budget.vsExact ? 1 : 0, p.budget.errorScale ? 1 : 0, o.search.timeLimitSec,
                 o.search.affineLeaves ? 1 : 0, o.search.moreConsts ? 1 : 0,  // what differs between the rounds
-                static_cast<unsigned long long>(o.seed));                    // of one region (--extra-round, --seeds)
+                static_cast<unsigned long long>(o.seed));                    // of one region (second search, --seeds)
   return key + buf + std::string(o.search.model->name);
 }
 

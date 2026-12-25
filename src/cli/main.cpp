@@ -72,6 +72,8 @@ void usage() {
       "  --no-cuts         no cut points (default: when the search hits a limit, split the\n"
       "                    target at values the rest depends on for all inputs below them\n"
       "                    and search both parts on their own, --cut-time S per part, default 1)\n"
+      "  --no-second-search  skip the second, wider search (a shorter run, but it misses some of\n"
+      "                    the cheaper forms)\n"
       "  --quant-oe N      quantized dedup: values equal after rounding away the low N\n"
       "                    mantissa bits on the test points count as one (default 0 = bit-exact)\n"
       "  --no-schedule     no scheduling measures (default: reshaped forms of the target, math\n"

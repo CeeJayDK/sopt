@@ -74,6 +74,7 @@ TEST(schedule_reshape_forms) {
 
 TEST(schedule_variants) {
   Options opt;
+  opt.secondSearch = false;
   opt.search.timeLimitSec = 1.0;
   // The average: nothing cheaper, but the mad chain has the shorter tail.
   {

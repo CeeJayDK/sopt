@@ -95,7 +95,7 @@ int parseSearchOption(const std::string& a, const std::function<const char*()>& 
   else if (a == "--bound-profiles") opt.search.boundProfiles = true;
   else if (a == "--seeds") opt.seeds = std::max(1u, static_cast<uint32_t>(std::strtoul(next(), nullptr, 10)));
   else if (a == "--refine") opt.refine = std::max(1u, static_cast<uint32_t>(std::strtoul(next(), nullptr, 10)));
-  else if (a == "--extra-round") opt.extraRound = true;
+  else if (a == "--no-second-search") opt.secondSearch = false;
   else if (a == "--td-random-points") opt.search.tdEnd = 1;  // the driver sets the real count
   else if (a == "--td-spread") opt.search.tdSpread = true;
   else if (a == "--affine-leaves") opt.search.affineLeaves = true;

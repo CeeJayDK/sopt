@@ -108,9 +108,10 @@ struct Options {
   // --refine N: up to N rounds with the same seed, each starting from the earlier rounds' finds (their parts become
   // shared leaves); stops after a round that finds nothing cheaper (2026-11-08, cause of --seeds' wins).
   uint32_t refine = 3;  // default (owner, 2026-11-08, corpus); --refine 1 turns it off
-  // --extra-round: after those rounds a second search from scratch with --affine-leaves and --more-consts, kept when it is
-  // cheaper. As the only search the two switches lose regions (more entries per cost level).
-  bool extraRound = false;
+  // After those rounds a second search from scratch with --affine-leaves and --more-consts, kept when it is cheaper. As
+  // the only search the two switches lose regions (more entries per cost level).
+  // The tests turn it off: it would hide what the normal search no longer finds.
+  bool secondSearch = true;  // default (owner, 2026-12-25, corpus); --no-second-search
   bool noiseShare = true;  // default (owner, 2026-11-08, corpus); --no-noise-share; see followsExact
   bool noiseParts = true;  // the noise guard on every part too (owner, 2026-11-12); --no-noise-parts; see followsExact
   // --parts-always: subtree and cut searches also when the bottom-up search finished within its limits. "Finished" only means

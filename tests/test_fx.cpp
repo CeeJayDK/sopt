@@ -2389,6 +2389,7 @@ TEST(previous_candidates_are_verified_again) {
   const Program p = parseProgram("input x : float in [0, 1]\noutput r = x + x + x\nbudget r : rel 1e-6\n");
   const std::vector<InputDecl> two = {{"x", 0.0, 1.0, 0}, {"y", 0.0, 1.0, 0}};
   Options opt;
+  opt.secondSearch = false;
   opt.search.timeLimitSec = 1;
   opt.previousOnly = true;
   opt.previous = {parseExpr("x * 3.0", two), parseExpr("x * 4.0", two), parseExpr("x * y", two)};
@@ -2412,6 +2413,7 @@ TEST(keep_accepted_and_bound_profiles_hold) {
                                  "output r = x * y + x * y + x\n");
   auto best = [&](bool on) {
     Options opt;
+    opt.secondSearch = false;
     opt.search.timeLimitSec = 1;
     opt.keepAccepted = on;
     opt.search.boundProfiles = on;
@@ -2430,6 +2432,7 @@ TEST(bound_recheck_withdraws_a_failed_bound) {
                                  "output r = max(abs(x * 3.0 - 1.3011), 0.0006) * (y + y) * 0.5\n");
   auto best = [&](bool recheck, uint32_t* rechecks) {
     Options opt;
+    opt.secondSearch = false;
     opt.search.timeLimitSec = 2;
     opt.library = opt.subtrees = opt.cuts = false;
     opt.seeds = opt.refine = 1;

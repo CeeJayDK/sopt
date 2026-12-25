@@ -136,6 +136,7 @@ TEST(v2_exhaustive_checks_every_point) {
 TEST(vector_rewrite_normalize_length) {
   const Program prog = loadProgram(std::string(SOPT_EXAMPLES_DIR) + "/normalize_length.sopt");
   Options opt;
+  opt.secondSearch = false;
   opt.v1Points = 1u << 16;
   opt.search.maxBank = 200'000;
   opt.search.overflow = false;

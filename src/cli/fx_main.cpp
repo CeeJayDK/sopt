@@ -142,6 +142,8 @@ void usage() {
       "  --no-cuts         no cut points (default: when the search hits a limit, split the\n"
       "                    target at values the rest depends on for all inputs below them\n"
       "                    and search both parts on their own, --cut-time S per part, default 1)\n"
+      "  --no-second-search  skip the second, wider search (a shorter run, but it misses some of\n"
+      "                    the cheaper forms)\n"
       "  --quant-oe N      quantized dedup: values equal after rounding away the low N\n"
       "                    mantissa bits on the test points count as one (default 0 = bit-exact)\n"
       "  --no-schedule     no scheduling measures (default: for regions with uniforms or texture\n"
@@ -1103,7 +1105,7 @@ int main(int argc, char** argv) {
     char buf[512];
     std::snprintf(buf, sizeof(buf),
                   "%s %s t%g b%d l%g x%d a%d L%d s%d c%d td%d tp%d bb%d sl%d sc%d pf%d n%u seed%u ap%d "
-                  "lf%zx mb%llu of%d q%u ct%g st%g sm%u sh%d rg%d fc%d fm%d ks%d fr%d se%u te%d ts%d tp%u rf%u ns%d pa%d eu%d jp%d cp%d np%d br%d ka%d bp%d al%d mc%d xr%d om%s",
+                  "lf%zx mb%llu of%d q%u ct%g st%g sm%u sh%d rg%d fc%d fm%d ks%d fr%d se%u te%d ts%d tp%u rf%u ns%d pa%d eu%d jp%d cp%d np%d br%d ka%d bp%d al%d mc%d ss%d om%s",
                   SOPT_VERSION, opt.search.model ? std::string(opt.search.model->name).c_str() : "?",
                   opt.search.timeLimitSec, opt.search.bits ? 1 : 0, opt.loose, opt.exactRule ? 1 : 0,
                   opt.accuracyVariants ? 1 : 0, opt.library ? 1 : 0, opt.subtrees ? 1 : 0, opt.cuts ? 1 : 0,
@@ -1117,7 +1119,7 @@ int main(int argc, char** argv) {
                   static_cast<unsigned>(opt.search.tdPairs), static_cast<unsigned>(opt.refine), opt.noiseShare ? 1 : 0, opt.partsAlways ? 1 : 0, opt.exactUndefined ? 1 : 0,
                   opt.jumpPoints ? 1 : 0, opt.cancelPoints ? 1 : 0, opt.noiseParts ? 1 : 0,
                   opt.boundRecheck ? 1 : 0, opt.keepAccepted ? 1 : 0, opt.search.boundProfiles ? 1 : 0,
-                  opt.search.affineLeaves ? 1 : 0, opt.search.moreConsts ? 1 : 0, opt.extraRound ? 1 : 0,
+                  opt.search.affineLeaves ? 1 : 0, opt.search.moreConsts ? 1 : 0, opt.secondSearch ? 1 : 0,
                   opt.search.order ? std::string(opt.search.order->name).c_str() : "default");
     optionsKey = buf;
   }

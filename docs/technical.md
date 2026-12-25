@@ -36,7 +36,8 @@ percentage done and the time left) for the search and the measurement; redirecte
 Reads every `.fx` (directories recursively) with the ReShade FX preprocessor and
 parser (vendored in `third_party/reshadefx`), finds regions in the functions that pixel
 shaders reach, searches each (in parallel, `--time 5` s and `--max-bank 500000` per
-region) and writes to the output directory:
+region; then a second search from scratch with a wider set of forms, the cheaper result is
+kept, `--no-second-search` skips it) and writes to the output directory:
 
 - a copy of every changed source file (headers too, and the effects that include
   them), with one switch per region:

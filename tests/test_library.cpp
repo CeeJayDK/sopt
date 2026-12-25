@@ -134,6 +134,7 @@ TEST(library_in_driver) {
       "input a : float in [0, 1]\ninput b : float in [0, 1]\ninput c : float in [0, 1]\n"
       "output r = pow(abs(a * b - c), 4.0) + lerp(a, b, step(0.5, c))\nbudget r : rel 1e-6\n");
   Options opt;
+  opt.secondSearch = false;
   opt.search.timeLimitSec = 2.0;
   opt.subtrees = false;
   opt.cuts = false;

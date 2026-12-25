@@ -146,6 +146,7 @@ TEST(problem_ranges_depth) {
 TEST(v2_skips_dropped_loose) {
   Program p = parseProgram("input k : float in [0.25, 0.2505]\noutput r = k + k * k * 1e-05\nbudget r : rel 1e-6\n");
   Options opt;
+  opt.secondSearch = false;
   opt.loose = 100;
   opt.maxLoose = 1;
   opt.v1Points = 1u << 14;
@@ -165,6 +166,7 @@ TEST(noise_not_replaced) {
       "output r = frac(sin(dot(uv, float2(23.2345, 84.1234))) * 56758.95)\n"
       "budget r : rel 1e-6\n");
   Options opt;
+  opt.secondSearch = false;
   opt.search.model = costModelByName("rdna3");
   opt.v1Points = 1u << 16;
   opt.loose = 100;
@@ -202,6 +204,7 @@ TEST(search_one_finite_point) {
                            "input f : float in [-1000, 1000]\noutput r = acos(sqrt(1.0 - x * x - y * y)) / f\n"
                            "budget r : rel 1e-6\n");
   Options opt;
+  opt.secondSearch = false;
   opt.search.timeLimitSec = 1.0;
   const RunResult r = optimize(p, opt);
   CHECK(r.targetCost > 0);
@@ -287,6 +290,7 @@ TEST(noise_share_ignores_rare_jumps) {
   Program fmod = parseProgram("input t : float in [0, 1e7]\noutput r = 1000.0 * frac(t * rcp(1000.0))\nbudget r : rel 1e-6\n");
   Program hash = parseProgram("input x : float in [0, 1e6]\noutput r = frac(sin(x * 12.9898) * 43758.5453)\nbudget r : rel 1e-6\n");
   Options opt;
+  opt.secondSearch = false;
   opt.previousOnly = true;
   opt.noiseShare = true;
   for (uint64_t seed : {1ull, 6ull, 7ull, 8ull}) {
@@ -301,6 +305,7 @@ TEST(noise_parts_skip_integers) {
   Program p = parseProgram("input x : float in [0, 1]\ninput y : float in [0, 1]\n"
                            "output r = y + float(uint(x * 255.0)) * 0.1\nbudget r : rel 1e-6\n");
   Options opt;
+  opt.secondSearch = false;
   opt.previousOnly = true;
   CHECK(!optimize(p, opt).exactOff);
 }
@@ -332,6 +337,7 @@ TEST(budget_also_every_budget_holds) {
                            "output r = x * 1.001 + y * 0.0001\nbudget r : rel 2e-3\n");
   auto worst = [](const Program& q) {
     Options opt;
+    opt.secondSearch = false;
     opt.search.timeLimitSec = 1;
     double w = -1;
     for (const auto& a : optimize(q, opt).accepted) w = std::max(w, a.worst.maxAbs);
@@ -347,6 +353,7 @@ TEST(noise_parts_find_small_hash) {
   Program p = parseProgram("input n : float in [0, 200]\ninput x : float in [0, 1e6]\n"
                            "output r = n + frac(sin(x * 12.9898) * 43758.5453) * 0.1\nbudget r : rel 1e-6\n");
   Options opt;
+  opt.secondSearch = false;
   opt.previousOnly = true;
   CHECK(optimize(p, opt).exactOff);
   opt.noiseParts = false;
