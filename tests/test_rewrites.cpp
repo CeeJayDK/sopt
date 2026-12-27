@@ -105,6 +105,18 @@ TEST(affine_leaves_inside_product) {
   opt.secondSearch = true;
   const RunResult extra = optimize(p, opt);
   CHECK(!extra.accepted.empty() && extra.accepted[0].cost <= 8);
+  // The normal search's dearer forms (found through its parts) stay beside the second one's.
+  Options parts = opt;
+  parts.subtrees = parts.cuts = true;
+  const RunResult both = optimize(p, parts);
+  parts.secondSearch = false;
+  const RunResult first = optimize(p, parts);
+  CHECK(!first.accepted.empty() && !both.accepted.empty() && both.accepted[0].cost < first.accepted[0].cost);
+  for (const auto& a : first.accepted) {
+    bool kept = false;
+    for (const auto& b : both.accepted) kept = kept || b.text == a.text;
+    CHECK(kept);
+  }
   // Parts are cached per run: a search with the switches must not get the plain search's answer for the same part.
   Options part = partOptions(opt, opt.search.timeLimitSec);
   const auto cheapest = [&] {

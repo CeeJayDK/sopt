@@ -3479,5 +3479,10 @@ Corpus with the fixed key: 128 / 411, 8 / 81 against plain; 124 / 351, 20 / 87 a
 the four CinematicDOF lines again. Default since 2026-12-25 (owner), named --no-second-search (was --extra-round, never released). Tests turn it
 off, except fx_search_and_variants and affine_leaves_inside_product, so it cannot hide what the normal search loses; intrinsics.yml too (its
 longest job, smoothstep_const, takes 4 of 5 hours). corpus.yml's limit per run is 10000 s now (was 6000).
-Open: BeforeAfter.fx stays at 22 where the switches alone reach 14. When the second search wins, the normal search's other forms are not listed.
-The gains are measured on the default model (nvidia-ampere) only.
+Open: BeforeAfter.fx stays at 22 where the switches alone reach 14. The gains are measured on the default model (nvidia-ampere) only.
+Forms lost when the second search won (2026-12-27): the 136 regions it won in the corpus, searched once each, best listed form per GPU family with
+and without the normal search's forms. 85 different regions where it won again: 17 list a cheaper form for some family with both (20 have
+one in the pool). Fermi 9 regions / 16 points, Gen6 10 / 11, RDNA 3 and 4 5 / 5 each, Ampere and Ada 4 / 4, Turing 1 / 2 (rcas.fxh:409,
+motion.fxh:399, CRT-Yeetron.fx:76). Dearer (the list is short, other forms took the place): Fermi 5 / 14, Gen6 3 / 5, no other family. So both
+searches' forms are kept now, whichever wins (driver.cpp, optimize). Not measured: 17 regions of three packages (over 25 minutes each),
+and the case where the normal search wins or ties.

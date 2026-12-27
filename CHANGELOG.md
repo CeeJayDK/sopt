@@ -8,7 +8,7 @@ docs/notes/history.md.
 ## 0.11.4
 
 ### SweetOpt
-- **Finds more:** SweetOpt now searches everything a second time in a wider way and keeps the cheapest result. In a test
+- **Finds more:** SweetOpt now searches everything a second time in a wider way and offers the best of both. In a test
   on all of ReShade's effect packages, 128 pieces of code got cheaper than before. It takes about 80% longer; add
   `--no-second-search` if you want the shorter run.
 

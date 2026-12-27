@@ -11,6 +11,8 @@
 #include <cmath>
 #include <bit>
 #include <iterator>
+#include <set>
+#include <string>
 #include <unordered_map>
 
 namespace sopt {
@@ -209,6 +211,13 @@ RunResult optimize(const Program& progIn, const Options& opt) {
       RunResult r = optimize(progIn, o);
       if (best(r) < best(res)) std::swap(r, res);
       addCounts(res, r);
+      // Both searches' forms: the dearer one's can be the cheaper on another GPU family (rcas.fxh:409, 2026-12-27).
+      std::set<std::string> have;
+      for (const auto& a : res.accepted) have.insert(a.text);
+      for (auto& a : r.accepted)
+        if (have.insert(a.text).second) res.accepted.push_back(std::move(a));
+      std::stable_sort(res.accepted.begin(), res.accepted.end(),
+                       [&](const Accepted& x, const Accepted& y) { return scheduleLess(x, y, opt); });
     }
     return res;
   }
