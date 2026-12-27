@@ -3484,5 +3484,9 @@ Forms lost when the second search won (2026-12-27): the 136 regions it won in th
 and without the normal search's forms. 85 different regions where it won again: 17 list a cheaper form for some family with both (20 have
 one in the pool). Fermi 9 regions / 16 points, Gen6 10 / 11, RDNA 3 and 4 5 / 5 each, Ampere and Ada 4 / 4, Turing 1 / 2 (rcas.fxh:409,
 motion.fxh:399, CRT-Yeetron.fx:76). Dearer (the list is short, other forms took the place): Fermi 5 / 14, Gen6 3 / 5, no other family. So both
-searches' forms are kept now, whichever wins (driver.cpp, optimize). Not measured: 17 regions of three packages (over 25 minutes each),
-and the case where the normal search wins or ties.
+searches' forms are kept now, whichever wins (driver.cpp, optimize). Not measured there: 17 regions of three packages (over 25 minutes each).
+Corpus after the change (52043361212 against 51394266091, 45 packages, best listed form per family, weighted by Steam share), regions
+where the Ampere cost is the same in both runs: 16 better, 3 worse (465 against 106 share points), nearly all of it on AMD. The 3 worse
+(Zenteon_TurboGI.fx twice, BaBa_Sharpen_NIS.fx) probably lost their AMD form to the short list, which is sorted by the chosen card's cost.
+Run times: median 1.01 of the run before, 0.54 to 1.5 per package (GitHub's machines). Package 18 (RSRetroArch) hit the 10000 s limit; its
+normal run already took about 8430 s before.
