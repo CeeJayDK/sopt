@@ -3493,7 +3493,7 @@ normal run already took about 8430 s before; rerun with 15000 s: 9778 s for both
 Best form per GPU family (owner, 2026-12-28): of 2041 lists 1810 held one form. Not the limit of three: the step that drops dominated variants
 (fx_main.cpp) looked at the chosen model's cost and the accuracy only. Now both the limit and that step keep, for every family with a
 Steam share above 0, its cheapest form, with as few extra forms as possible (platforms.cpp, keepFamilyBest). DepthHaze.fx: GCN / RDNA 2
--40% -> -60%, RDNA 3 / 4 -50% -> -62%; Zenteon_TurboGI.fx:270 -56% -> -67% on GCN. Easy mode chooses among equals on the chosen card by the share-weighted
+-40% -> -60%, RDNA 3 / 4 -50% -> -62%; Zenteon_TurboGI.fx:268 -56% -> -67% on GCN. Easy mode chooses among equals on the chosen card by the share-weighted
 change, so it gets these too.
 Hardware dot products on AMD (asked 2026-12-28): none for fp32 from GCN 4 to RDNA 4. RGA (gfx900, gfx1030, gfx1100, gfx1201): dot(c, Rec.709)
 = mul + 2 fma, (c.g * 2.0 + c.r) * 0.333 = fma + mul. OpBench's dot3 "vs base" of ~1 unit on GCN / RDNA 1-2 is the base's fault: mad with two
