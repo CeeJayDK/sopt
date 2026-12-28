@@ -202,6 +202,34 @@ TEST(fx_search_and_variants) {
   fs::remove_all(out, ec);
 }
 
+// The short list keeps the cheapest form for every GPU family still in use, with as few extra forms as possible.
+TEST(fx_keep_family_best) {
+  const auto& ps = fx::platforms();
+  auto at = [&](const char* m) {
+    size_t k = 0;
+    while (k < ps.size() && std::string(ps[k].model) != m) ++k;
+    return k;
+  };
+  const size_t amd = at("amd-rdna2"), nv = at("nvidia-ampere"), fermi = at("nvidia-fermi");
+  CHECK(amd < ps.size() && nv < ps.size() && fermi < ps.size());
+  const std::vector<int> target(ps.size(), 20);
+  std::vector<std::vector<int>> costs(5, std::vector<int>(ps.size(), 12));
+  costs[0][nv] = 8;                     // the chosen card's best, kept
+  costs[1][amd] = 9;                    // better on AMD, not the best
+  costs[2][amd] = costs[3][amd] = 8;    // the best on AMD, twice: one is enough
+  costs[4][fermi] = 8;                  // only on a family nobody in the survey uses
+  std::vector<bool> keep = {true, false, false, false, false};
+  fx::keepFamilyBest(costs, target, keep);
+  CHECK(keep[0] && !keep[1] && keep[2] && !keep[3]);
+  CHECK(keep[4] == fx::shareSurvey().empty());
+  // Dearer than the original there: not kept for it.
+  keep = {true};
+  fx::keepFamilyBest({costs[0]}, target, keep);
+  std::vector<bool> none = {false};
+  fx::keepFamilyBest({std::vector<int>(ps.size(), 21)}, target, none);
+  CHECK(keep[0] && !none[0]);
+}
+
 TEST(fx_compiled_cost) {
   // Explicit mad is no gain over a * b + c (the compiler contracts it), nor are
   // modifiers and constructors.

@@ -3487,6 +3487,15 @@ motion.fxh:399, CRT-Yeetron.fx:76). Dearer (the list is short, other forms took 
 searches' forms are kept now, whichever wins (driver.cpp, optimize). Not measured there: 17 regions of three packages (over 25 minutes each).
 Corpus after the change (52043361212 against 51394266091, 45 packages, best listed form per family, weighted by Steam share), regions
 where the Ampere cost is the same in both runs: 16 better, 3 worse (465 against 106 share points), nearly all of it on AMD. The 3 worse
-(Zenteon_TurboGI.fx twice, BaBa_Sharpen_NIS.fx) probably lost their AMD form to the short list, which is sorted by the chosen card's cost.
+(Zenteon_TurboGI.fx twice, BaBa_Sharpen_NIS.fx): see the next paragraph.
 Run times: median 1.01 of the run before, 0.54 to 1.5 per package (GitHub's machines). Package 18 (RSRetroArch) hit the 10000 s limit; its
-normal run already took about 8430 s before.
+normal run already took about 8430 s before; rerun with 15000 s: 9778 s for both runs. The limit is 13000 s now.
+Best form per GPU family (owner, 2026-12-28): of 2041 lists 1810 held one form. Not the limit of three: the step that drops dominated variants
+(fx_main.cpp) looked at the chosen model's cost and the accuracy only. Now both the limit and that step keep, for every family with a
+Steam share above 0, its cheapest form, with as few extra forms as possible (platforms.cpp, keepFamilyBest). DepthHaze.fx: GCN / RDNA 2
+-40% -> -60%, RDNA 3 / 4 -50% -> -62%; Zenteon_TurboGI.fx:270 -56% -> -67% on GCN. Easy mode chooses among equals on the chosen card by the share-weighted
+change, so it gets these too.
+Hardware dot products on AMD (asked 2026-12-28): none for fp32 from GCN 4 to RDNA 4. RGA (gfx900, gfx1030, gfx1100, gfx1201): dot(c, Rec.709)
+= mul + 2 fma, (c.g * 2.0 + c.r) * 0.333 = fma + mul. OpBench's dot3 "vs base" of ~1 unit on GCN / RDNA 1-2 is the base's fault: mad with two
+constants is two instructions there (mov + mad), so mad3v is 6 and so is dot3 with its mad. fp16: RDNA 4 uses v_dot2_f16_f16 for two of
+the three terms, plus conversions. TeraScale 2 has a real one (VLIW, dot4).

@@ -32,4 +32,9 @@ std::vector<const CostModel*> allPlatformModels();
 // family has a share. costs / target: per platform(), as from compiledCost.
 double worldChange(const std::vector<int>& costs, const std::vector<int>& target);
 
+// Flags in keep, besides the ones already set, the forms that are cheapest on a family still in use (a Steam share above
+// 0; every family without survey data) where the kept forms and the original (target) are dearer. As few as possible:
+// each time the one that gains the most users the most. costs: per form, per platforms() entry.
+void keepFamilyBest(const std::vector<std::vector<int>>& costs, const std::vector<int>& target, std::vector<bool>& keep);
+
 }  // namespace sopt::fx

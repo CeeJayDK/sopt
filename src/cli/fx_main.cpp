@@ -1350,11 +1350,26 @@ int main(int argc, char** argv) {
       if (a.world != b.world) return a.world < b.world;
       return helped(a) > helped(b);
     });
-    if (others.size() > 2) others.resize(2);
     auto byCost = [](const fx::Variant& a, const fx::Variant& b) { return a.cost < b.cost; };
     std::stable_sort(strict.begin(), strict.end(), byCost);
     std::stable_sort(loose.begin(), loose.end(), byCost);
-    if (strict.size() > numVariants) strict.resize(numVariants);
+    // The cheapest on the chosen card, and the best one for every GPU family still in use (owner, 2026-12-28).
+    {
+      std::vector<std::vector<int>> costs;
+      std::vector<bool> keep;
+      for (size_t k = 0; k < strict.size(); ++k) costs.push_back(strict[k].platform), keep.push_back(k < numVariants);
+      for (size_t k = 0; k < others.size(); ++k) costs.push_back(others[k].platform), keep.push_back(k < 2);
+      fx::keepFamilyBest(costs, rr.targetPlatform, keep);
+      auto drop = [&](std::vector<fx::Variant>& from, size_t first) {
+        std::vector<fx::Variant> kept;
+        for (size_t k = 0; k < from.size(); ++k)
+          if (keep[first + k]) kept.push_back(std::move(from[k]));
+        from = std::move(kept);
+      };
+      const size_t strictCount = strict.size();
+      drop(strict, 0);
+      drop(others, strictCount);
+    }
     if (!strict.empty())
       loose.erase(std::remove_if(loose.begin(), loose.end(),
                                  [&](const fx::Variant& v) { return v.cost >= strict.front().cost; }),
@@ -1652,18 +1667,25 @@ int main(int argc, char** argv) {
                (k.klass != Klass::LessAccurate || v.klass == Klass::LessAccurate);
       };
       const auto& vs = rr.variants;
-      std::vector<fx::Variant> kept;
+      std::vector<bool> keep(vs.size());
+      std::vector<std::vector<int>> costs;
       for (size_t i = 0; i < vs.size(); ++i) {
         bool dominated = false;
         for (size_t j = 0; j < vs.size() && !dominated; ++j)
           // j dominates i: as good, and better somewhere or (equal) earlier in the list.
           dominated = j != i && asGood(vs[j], vs[i]) && (!asGood(vs[i], vs[j]) || j < i);
-        if (dominated) ++dropped;
-        else kept.push_back(vs[i]);
+        keep[i] = !dominated;
+        costs.push_back(vs[i].klass == Klass::LessAccurate || vs[i].notFaster ? rr.targetPlatform : vs[i].platform);
       }
+      // Not as good on the chosen card, but the best one on another GPU family still in use.
+      fx::keepFamilyBest(costs, rr.targetPlatform, keep);
+      std::vector<fx::Variant> kept;
+      for (size_t i = 0; i < vs.size(); ++i)
+        if (keep[i]) kept.push_back(vs[i]);
+        else ++dropped;
       rr.variants = std::move(kept);
     }
-    if (dropped) std::printf("%zu variants dropped: another variant of the region is as fast everywhere, as accurate and uses no more registers\n", dropped);
+    if (dropped) std::printf("%zu variants dropped: another variant of the region is as fast, as accurate and uses no more registers\n", dropped);
   }
 
   // Sampling cannot find a difference confined to a small part of a wide assumed range

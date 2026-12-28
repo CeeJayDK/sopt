@@ -1,5 +1,6 @@
 #include "fx/platforms.hpp"
 
+#include <algorithm>
 #include <sstream>
 
 namespace sopt {
@@ -73,6 +74,30 @@ double worldChange(const std::vector<int>& costs, const std::vector<int>& target
     weight += ps[k].share;
   }
   return weight > 0 ? sum / weight : 0.0;
+}
+
+void keepFamilyBest(const std::vector<std::vector<int>>& costs, const std::vector<int>& target, std::vector<bool>& keep) {
+  const auto& ps = platforms();
+  const size_t families = std::min(ps.size(), target.size());
+  std::vector<int> lowest = target;  // over every form
+  for (const auto& c : costs)
+    for (size_t k = 0; k < families; ++k) lowest[k] = std::min(lowest[k], c[k]);
+  for (;;) {
+    std::vector<int> have = target;
+    for (size_t i = 0; i < costs.size(); ++i)
+      for (size_t k = 0; keep[i] && k < families; ++k) have[k] = std::min(have[k], costs[i][k]);
+    double most = 0.0;
+    size_t pick = costs.size();
+    for (size_t i = 0; i < costs.size(); ++i) {
+      double gain = 0.0;
+      for (size_t k = 0; k < families; ++k)
+        if (costs[i][k] == lowest[k] && lowest[k] < have[k])
+          gain += (shareSurvey().empty() ? 1.0 : ps[k].share) * (have[k] - lowest[k]) / target[k];
+      if (gain > most) most = gain, pick = i;
+    }
+    if (pick == costs.size()) return;
+    keep[pick] = true;
+  }
 }
 
 }  // namespace sopt::fx
