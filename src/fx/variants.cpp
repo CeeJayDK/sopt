@@ -166,6 +166,7 @@ uint32_t compiledCost(const Expr& e, const CostModel& m, const std::vector<Input
     // Source modifiers of the consuming instruction; bit casts are no instruction at all.
     if ((n.op == Op::Neg || n.op == Op::Abs) && i != e.root) continue;
     if (n.op == Op::AsUint || n.op == Op::AsFloat) continue;
+    if (n.op == Op::Sqrt && div[i]) continue;  // only reciprocals read it: they are the rsqrt
     // Output modifier of the producing instruction (clamp(x, 0, 1) is saturate).
     const bool sat = n.op == Op::Saturate ||
                      (n.op == Op::Clamp && isConst(n.args[1], 0.0f) && isConst(n.args[2], 1.0f));
@@ -173,8 +174,8 @@ uint32_t compiledCost(const Expr& e, const CostModel& m, const std::vector<Input
     const bool reduce = info(n.op).shape == Shape::Reduce;
     const unsigned w = width(reduce ? e.nodes[n.args[0]].type : n.type);
     if (half && isFloat(n.type))  // a division keeps divCosts (one reciprocal per divisor), at the fp16 rate
-      cost += n.op == Op::Div ? (div[i] * halfCosts(m).mufuPct + 50) / 100 : halfOpCost(m, sat ? Op::Saturate : n.op, w);
-    else cost += n.op == Op::Div ? div[i] : m.opCost(sat ? Op::Saturate : asMul[i] ? Op::UMul : n.op, w);
+      cost += div[i] ? (div[i] * halfCosts(m).mufuPct + 50) / 100 : halfOpCost(m, sat ? Op::Saturate : n.op, w);
+    else cost += div[i] ? div[i] : m.opCost(sat ? Op::Saturate : asMul[i] ? Op::UMul : n.op, w);
   }
   return cost;
 }

@@ -272,6 +272,18 @@ TEST(boundary_points_small_window) {
   CHECK(!compare(p, parseExpr("0.0", p.inputs), ps, kProfileRef, 1).pass);
 }
 
+// Wide inputs: the values around 1 matter, and uniform samples of [-1000, 1000] hardly ever are there; where they are,
+// the original's own rounding error is as large (Fresnel in a ray tracing sample, 2026-12-28).
+TEST(small_points_of_wide_inputs) {
+  Program p = parseProgram("input f : float3 in [-1000, 1000]\ninput v : float3 in [-1000, 1000]\n"
+                           "input n : float3 in [-1000, 1000]\n"
+                           "output r = f + (1.0 - f) * pow(1.0 - saturate(dot(-v, n)), 5.0)\nbudget r : rel 1e-6\n");
+  for (size_t count : {size_t{4096}, size_t{1} << 18}) {
+    const PointSet ps = makeRandomPoints(p, count, 5, true);
+    CHECK(!compare(p, parseExpr("f + (1.0 - f) * saturate(mad(dot(-v, n), -2.0, 1.0))", p.inputs), ps, kProfileRef, 1).pass);
+  }
+}
+
 // A character drawn in a box (DLAA_Plus.fx:363): the box is a comparison window, the lit pixel inside it only floor
 // steps. Out without the character passed as "more accurate" (2026-11-08); spread points inside the box reach the pixel.
 TEST(boundary_points_inside_window) {

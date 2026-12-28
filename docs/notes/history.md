@@ -3518,3 +3518,18 @@ Two of Microsoft's samples, shaders swapped as DXIL, GPU timestamps around the d
   is not const; the name guess "pixel position" no longer for float3 (it gave [0, 7680] for a point in space and dropped abs()).
 - Loads now: 326 of 376 shaders of the whole repository without extra -I (most of the 50: include folders not given). Left: default
   arguments written only on the prototype, prototypes without a body, work graphs, RWTexture1DArray, <...> includes.
+
+## Reciprocal square roots, small test points, MXAO (2026-12-28)
+- 1 / sqrt(x) and a / sqrt(x) cost one rsqrt on every card now, and the sqrt counts only where something else reads it (divCosts;
+  length and distance too). fxc and DXC keep sqrt + div, the drivers join them. Checked: GTX 1660 and UHD 630 (n-body, forms swapped as DXIL:
+  +0.1 to +0.4% against the rsqrt form, noise), RGA gfx1100 and gfx1201 (v_rsq_f32 alone, the same code as inversesqrt). RGA's Vulkan mode gave no code for
+  gfx900 and gfx1030, so GCN and RDNA 2 are assumed. sqrt(1 / x) stays two: the UHD 630 is 12 to 14% slower with it, AMD emits rcp + sqrt
+  (the GTX 1660 runs it as fast as rsqrt). The enumerator's running cost still counts both, so it can only miss, never list too cheap.
+- Verification has points at small values of wide inputs (smallPoints in points.cpp: up to 4096, scaled by 2^-0 to 2^-24, inputs beyond +-2).
+  The Fresnel mistake above is caught now (test small_points_of_wide_inputs fails with the old points at 4096 and 262144).
+- MXAO (iMMERSE f57d3af) by hand, sopt-host + sopt-timer, 1920x1080, original and variant in turns, 300 frames. Changed: the reciprocal of the
+  sample count taken once, and the constant part of the sample position computed before the loop, so a mad is left inside it.
+  Extreme (192 samples), GTX 1660: DX11 -2.1%, DX11 performance mode -2.3%, DX12 -1.1%, Vulkan -2.6%; Very High (72) -1.2%; Medium (16, the
+  default) nothing. UHD 630, Medium: -0.6% of 7.6 ms, 68% of the frames, so uncertain. Control pair (same code twice): within 0.1%. The
+  reciprocal alone: nothing, the driver does it. Picture at Extreme: 0 pixels differ. sopt does not see this one: it looks at one region at a time and does not
+  move work out of loops.

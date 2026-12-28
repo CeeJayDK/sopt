@@ -556,6 +556,26 @@ std::vector<std::vector<float>> coincidencePoints(const std::vector<InputDecl>& 
   return out;
 }
 
+// Small values of wide inputs (2026-12-28): nearly every uniform sample of [-1000, 1000] is large, so pow(1 -
+// saturate(dot(V, N)), 5) passed as saturate(1 - 2 * dot(V, N)), wrong wherever the dot is between 0 and 1. A sample
+// is scaled by 2^-0 ... 2^-24: every input by the same scale (even points) or each by its own (odd ones).
+std::vector<std::vector<float>> smallPoints(const std::vector<InputDecl>& slots, Rng& rng, size_t limit) {
+  auto wide = [](const InputDecl& d) { return !d.compileTime && std::max(std::fabs(d.lo), std::fabs(d.hi)) > 2.0; };
+  std::vector<std::vector<float>> out;
+  if (std::none_of(slots.begin(), slots.end(), wide)) return out;
+  std::vector<float> p(slots.size());
+  for (size_t n = 0; n < limit; ++n) {
+    double scale = std::exp2(-24.0 * rng.uniform());
+    for (size_t i = 0; i < slots.size(); ++i) {
+      const InputDecl& d = slots[i];
+      if (n & 1) scale = std::exp2(-24.0 * rng.uniform());
+      p[i] = wide(d) ? snap(d, (d.lo + (d.hi - d.lo) * rng.uniform()) * scale) : sampleInput(d, rng);
+    }
+    out.push_back(p);
+  }
+  return out;
+}
+
 }  // namespace
 
 PointSet makeRandomPoints(const Program& prog, size_t count, uint64_t seed, bool withSpecials) {
@@ -591,6 +611,11 @@ PointSet makeRandomPoints(const Program& prog, size_t count, uint64_t seed, bool
         ps.add(p);
       }
     for (const auto& p : coincidencePoints(slots, rng, std::min<size_t>(4096, count / 8))) {
+      if (ps.size() >= count) break;
+      ps.add(p);
+    }
+    Rng rs(seed + 55);
+    for (const auto& p : smallPoints(slots, rs, std::min<size_t>(4096, count / 8))) {
       if (ps.size() >= count) break;
       ps.add(p);
     }

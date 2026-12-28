@@ -183,6 +183,15 @@ TEST(cost_shared_reciprocal) {
   CHECK(cost("a / 3.0") == mul);                            // compile-time divisor: a multiply
   CHECK(cost("a / F") == mul);
   CHECK(dagCost(parseExpr("a / 3.0", in), m) == mul);
+  // The reciprocal of a square root is one rsqrt; the sqrt counts only where something else reads it.
+  const uint32_t rsq = m[Op::Rsqrt];
+  CHECK(cost("1.0 / sqrt(x)") <= rsq + mul + 1);
+  CHECK(cost("rcp(sqrt(x))") == rsq + 1);
+  CHECK(cost("a / sqrt(x)") == rsq + 1 + mul);
+  CHECK(cost("a / sqrt(x) + b / sqrt(x)") == rsq + 1 + 2 * mul + m.fusedAdd);
+  CHECK(cost("rcp(sqrt(x)) + sqrt(x)") == rsq + m[Op::Sqrt] + m[Op::Add]);
+  CHECK(cost("v / length(v)") == m.opCost(Op::Normalize, 3));
+  CHECK(cost("sqrt(rcp(x))") == m[Op::Rcp] + m[Op::Sqrt]);  // two instructions on Intel and AMD
   CHECK(m.binaryCost(Op::Div, 3, 1) == div - mul + 3 * mul);
   CHECK(m.binaryCost(Op::Div, 3, 3) == m.opCost(Op::Div, 3));
 }

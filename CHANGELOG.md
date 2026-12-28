@@ -14,6 +14,10 @@ docs/notes/history.md.
 - **Better choices for every graphics card:** when different cards are fastest with different code, SweetOpt now offers
   the best version for each of them, not just the one for the card it was set to.
 - **Reads more ray tracing shaders:** some of Microsoft's own DirectX 12 ray tracing samples did not load before.
+- **Fewer false savings:** some suggestions around square roots looked faster on paper, but graphics drivers already do
+  them by themselves. SweetOpt knows that now.
+- **Safer suggestions:** every suggestion is now also tested with small numbers when an input can be very large, which
+  catches mistakes that could slip through before.
 
 ### GPU Blueprint
 - **OpBench:** a few new tests of fast ways to compute the sign of a number, so SweetOpt can tell on which cards each

@@ -415,14 +415,32 @@ std::vector<uint32_t> stepSelectCosts(const Expr& e, const std::vector<uint32_t>
 std::vector<uint32_t> divCosts(const Expr& e, const CostModel& m, const std::vector<bool>& ct) {
   std::vector<uint32_t> cost(e.nodes.size(), 0);
   std::vector<bool> paid(e.nodes.size(), false);  // the divisor's reciprocal is counted already
-  for (const Node& n : e.nodes)
-    if (n.op == Op::Rcp) paid[n.args[0]] = true;
+  // 1 / sqrt(x) and a / sqrt(x) are one rsqrt in every driver (GTX 1660, UHD 630, RGA; 2026-12-28), and the sqrt is
+  // no instruction unless something else reads it. length and distance end in that sqrt.
+  auto isRoot = [&](uint32_t i) { return e.nodes[i].op == Op::Sqrt || e.nodes[i].op == Op::Length || e.nodes[i].op == Op::Distance; };
+  std::vector<uint32_t> reads(e.nodes.size(), 0), recips(e.nodes.size(), 0);
+  for (const Node& n : e.nodes) {
+    for (unsigned k = 0; k < operandCount(n); ++k) ++reads[n.args[k]];
+    if (n.op == Op::Rcp) paid[n.args[0]] = true, ++recips[n.args[0]];
+    if (n.op == Op::Div && n.args[0] != n.args[1]) ++recips[n.args[1]];
+  }
+  for (uint32_t i = 0; i < e.nodes.size(); ++i) {
+    const Node& n = e.nodes[i];
+    if (n.op == Op::Rcp && isRoot(n.args[0])) cost[i] = m.opCost(Op::Rsqrt, width(n.type));
+    if (n.op == Op::Rsqrt)  // already there for this x: a / sqrt(x) reuses it
+      for (uint32_t k = 0; k < e.nodes.size(); ++k)
+        if (e.nodes[k].op == Op::Sqrt && e.nodes[k].args[0] == n.args[0]) paid[k] = true;
+    if (!isRoot(i) || i == e.root || !recips[i] || recips[i] != reads[i]) continue;
+    const unsigned w = width(info(n.op).shape == Shape::Reduce ? e.nodes[n.args[0]].type : n.type);
+    const uint32_t own = m.opCost(n.op, w), root = m.opCost(Op::Sqrt, n.op == Op::Sqrt ? w : 1);
+    cost[i] = own > root ? own - root : w;
+  }
   for (uint32_t i = 0; i < e.nodes.size(); ++i) {
     const Node& n = e.nodes[i];
     if (n.op != Op::Div) continue;
     const uint32_t b = n.args[1];
     cost[i] = m.opCost(Op::Mul, width(n.type));
-    if (!ct[b] && !paid[b]) cost[i] += m.rcpPart(width(e.nodes[b].type));
+    if (!ct[b] && !paid[b]) cost[i] += isRoot(b) ? m.opCost(Op::Rsqrt, width(e.nodes[b].type)) : m.rcpPart(width(e.nodes[b].type));
     paid[b] = true;
   }
   return cost;
@@ -441,8 +459,8 @@ uint32_t dagCost(const Expr& e, const CostModel& m) {
     cost += stepSel[i] ? stepSel[i]
             : folded[i] ? w
             : (m.fusedAdd && fusedArg(e, i, uses, m.divIsMul) >= 0) ? w * m.fusedAdd
-            : n.op == Op::Div ? div[i]
-                              : m.opCost(n.op, w);
+            : div[i] ? div[i]
+                     : m.opCost(n.op, w);
   }
   return cost;
 }
@@ -482,7 +500,7 @@ std::vector<uint32_t> nodeCosts(const Expr& e, const CostModel& m, const std::ve
     cost[i] = stepSel[i]                   ? stepSel[i]
               : fold                       ? w
               : (f >= 0 && !ct[n.args[f]]) ? w * m.fusedAdd
-              : n.op == Op::Div            ? div[i]
+              : div[i]                     ? div[i]
                                            : m.opCost(n.op, w);
   }
   return cost;
