@@ -3495,7 +3495,26 @@ Best form per GPU family (owner, 2026-12-28): of 2041 lists 1810 held one form. 
 Steam share above 0, its cheapest form, with as few extra forms as possible (platforms.cpp, keepFamilyBest). DepthHaze.fx: GCN / RDNA 2
 -40% -> -60%, RDNA 3 / 4 -50% -> -62%; Zenteon_TurboGI.fx:268 -56% -> -67% on GCN. Easy mode chooses among equals on the chosen card by the share-weighted
 change, so it gets these too.
+Package run 52204183135 (45 packages, no failures) against 52043361212: best listed form for some family, share-weighted, better in 154
+regions, worse in 2; lists 2291 -> 2464 forms. RDNA 3 / 4 gain in over 100 regions each, Ampere in 19.
 Hardware dot products on AMD (asked 2026-12-28): none for fp32 from GCN 4 to RDNA 4. RGA (gfx900, gfx1030, gfx1100, gfx1201): dot(c, Rec.709)
 = mul + 2 fma, (c.g * 2.0 + c.r) * 0.333 = fma + mul. OpBench's dot3 "vs base" of ~1 unit on GCN / RDNA 1-2 is the base's fault: mad with two
 constants is two instructions there (mov + mad), so mad3v is 6 and so is dot3 with its mad. fp16: RDNA 4 uses v_dot2_f16_f16 for two of
 the three terms, plus conversions. TeraScale 2 has a real one (VLIW, dot4).
+
+## SM 6 in real programs (2026-12-28, GTX 1660 621.47 and UHD 630; DirectX-Graphics-Samples 6cbc15a)
+Two of Microsoft's samples, shaders swapped as DXIL, GPU timestamps around the dispatch, original and variant in turns.
+- D3D12RaytracingProceduralGeometry (lib_6_3, fixed time step, 1280x701): 98 regions. No facts: 1 variant, none cheaper on Turing. With the
+  scene's real ranges as facts: 12 of 98 cheaper (469 -> 387, 2% of the math). DXIL 3681 -> 3671. SOPT_GROUP 0 compiles to the original's
+  code. Pictures: 6 frames, 0 pixels differ. Time: +0.17% (5 runs each of 300 frames, medians 6.70-6.77 against 6.70-6.76 ms): no gain.
+- D3D12nBodyGravity (cs_6_0, own harness, 20480 particles): 1 / sqrt(d) cubed. rsqrt(d) * rsqrt(d) * rsqrt(d) (the cheapest by the
+  models, 32 -> 20): 0% on both, the drivers do it already. rsqrt(d) / d (32 -> 24): -5.5 to -5.9% on the GTX 1660 (five runs, both orders),
+  +9 to +10% on the UHD 630. Largest velocity difference 4e-6 of 12. So the models price the original too high (1 / sqrt should cost one
+  rsqrt), and on Turing a second special function beside the fp32 math costs less than the multiplies it saves. Not changed yet.
+- --assumed is not safe: Fresnel's f0 + (1 - f0) * pow(1 - saturate(dot(-I, N)), 5) became saturate(1 - 2 * dot) with I and N in
+  [-1000, 1000]: random points almost never give a dot product between 0 and 1. The same can happen with facts much wider than the truth.
+- Fixed on the way: enums and typedefs of a namespace as types (RayType::Enum), 1.#INF, a function with a default argument that calls a
+  prototype, ObjectToWorld3x4 and the other transforms (matrix of stand-in rows, no region reads them), a static computed from a static that
+  is not const; the name guess "pixel position" no longer for float3 (it gave [0, 7680] for a point in space and dropped abs()).
+- Loads now: 326 of 376 shaders of the whole repository without extra -I (most of the 50: include folders not given). Left: default
+  arguments written only on the prototype, prototypes without a body, work graphs, RWTexture1DArray, <...> includes.

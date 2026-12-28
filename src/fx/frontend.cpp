@@ -97,7 +97,7 @@ std::string moveCallers(std::string text) {
       const size_t eol = std::min(text.find('\n', i), text.size());
       std::smatch m;
       const std::string line = text.substr(i, eol - i);
-      if (depth == 0 && line.find('(') != std::string::npos && line.find('=') == std::string::npos && std::regex_search(line, m, sig)) {
+      if (depth == 0 && line.find('(') != std::string::npos && std::regex_search(line, m, sig)) {
         // The parameter list, then ';' (a prototype) or '{' (a definition).
         size_t p = i + m.position(0) + m.length(0), paren = 1;
         for (; p < text.size() && paren > 0; ++p) paren += text[p] == '(' ? 1 : text[p] == ')' ? -1 : 0;
@@ -5214,7 +5214,8 @@ void Extractor::suggest(const Leaf& l, Fact& f) const {
   if (has({"uv", "coord", "tex"})) return set(0, 1, "name looks like a texture coordinate");
   if (has({"col", "rgb", "luma", "lum"})) return set(0, 1, "name looks like a color");
   if (has({"depth"})) return set(0, 1, "name looks like depth");
-  if (has({"pos", "pixel"})) return set(0, opt_.maxWidth, "name looks like a pixel position");
+  // (not a float3: a point in space, whose components can be negative; Microsoft's ray tracing sample, 2026-12-28)
+  if (l.type.rows < 3 && has({"pos", "pixel"})) return set(0, opt_.maxWidth, "name looks like a pixel position");
   set(opt_.defaultLo, opt_.defaultHi, "no guess (the default)");
 }
 

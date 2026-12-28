@@ -97,3 +97,23 @@ void Miss(inout Payload pay)
 {
 	pay.color = WorldRayDirection() * 0.5 + 0.5;
 }
+
+float later(in float3 p);
+float before(in float3 p, in float s = 2.0f)
+{
+	return p.x * s + p.x * p.y + later(p);
+}
+float later(in float3 p)
+{
+	return dot(p, p);
+}
+
+[shader("closesthit")]
+void HitMatrix(inout Payload pay, in BuiltInTriangleIntersectionAttributes a)
+{
+	float3x4 m = ObjectToWorld3x4();
+	float k = m[0].x * 2.0 + m[0].x * m[1].y;
+	float3 n = normalize(mul((float3x3) ObjectToWorld3x4(), pay.color));
+	n += mul(float4(pay.color, 1.0), WorldToObject4x3());
+	pay.color = n * k + before(n);
+}

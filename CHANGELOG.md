@@ -13,6 +13,7 @@ docs/notes/history.md.
   `--no-second-search` if you want the shorter run.
 - **Better choices for every graphics card:** when different cards are fastest with different code, SweetOpt now offers
   the best version for each of them, not just the one for the card it was set to.
+- **Reads more ray tracing shaders:** some of Microsoft's own DirectX 12 ray tracing samples did not load before.
 
 ### GPU Blueprint
 - **OpBench:** a few new tests of fast ways to compute the sign of a number, so SweetOpt can tell on which cards each

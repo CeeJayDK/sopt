@@ -1656,6 +1656,9 @@ TEST(fx_hlsl_glsl_extras) {
     for (uint32_t line : {38u, 46u, 85u, 98u}) CHECK(regionOn(st, line) != nullptr);
     if (const fx::Region* m = regionOn(st, 98))
       for (const auto& f : m->facts) CHECK(f.suggestWhy.empty());  // WorldRayDirection(): no [0, 1] guess
+    // A caller with a default argument moves behind its prototype's body; rows of ObjectToWorld3x4() are no region.
+    CHECK(regionOn(st, 118) != nullptr);
+    CHECK(regionOn(st, 115) == nullptr);
   }
   // half / float overloads, prototypes (CSMain moves after Later, its lines keep their numbers), RayQuery: two reads of
   // its state are two values, so no region from them (38 only as a function of first and last)
@@ -1697,6 +1700,15 @@ TEST(fx_hlsl_glsl_extras) {
     CHECK(toString(r->prog.target, r->prog.inputs) == "c.xy.x * 5.0 + c.xy.y * 3.0");
   else
     CHECK(false);
+  // Enums and typedefs of a namespace as types (Shape::Enum), 1.#INF.
+  const auto nsEnums = regionsOf("sopt_namespace_enum.hlsl", false);
+  CHECK(regionOn(nsEnums, 14) != nullptr);
+  CHECK(regionOn(nsEnums, 17) == nullptr);  // reads a static computed from a static that is not const: not taken as 0
+  if (const fx::Region* r = regionOn(nsEnums, 16)) {
+    for (const auto& f : r->facts) CHECK(f.suggestWhy.find("pixel position") == std::string::npos);  // a float3
+  } else {
+    CHECK(false);
+  }
   // SM 6.0 64-bit integers parse as 32-bit stand-ins that no region reads; Load<T> / Store<T> of byte address buffers.
   const auto wide = regionsOf("sopt_wide.hlsl", false);
   CHECK(regionOn(wide, 14) != nullptr);

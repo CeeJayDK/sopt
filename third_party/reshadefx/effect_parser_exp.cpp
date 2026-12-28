@@ -698,6 +698,20 @@ sopt_not_typedef:
 				type.struct_definition = symbol.id;
 				return true;
 			}
+			// sopt: a typedef or enum of a namespace (RayType::Enum), searched from the innermost scope out
+			if (sopt_hlsl && identifier.find("::") != std::string::npos)
+				for (std::string outer = current_scope().name;; outer.resize(outer.rfind("::", outer.size() - 3) + 2))
+				{
+					if (const auto td = _sopt_typedefs.find(outer.substr(2) + identifier); td != _sopt_typedefs.end())
+					{
+						const unsigned int qualifiers = type.qualifiers;
+						type = td->second;
+						type.qualifiers |= qualifiers;
+						return true;
+					}
+					if (outer.size() <= 2)
+						break;
+				}
 		}
 
 		restore();

@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cassert>
 #include <charconv> // std::from_chars
+#include <cstring>
+#include <limits>
 #include <string_view>
 #include <unordered_map> // Used for static lookup tables
 
@@ -1175,6 +1177,18 @@ void reshadefx::lexer::parse_numeric_literal(token &tok) const
 			end = tmp;
 			tok.id = tokenid::float_literal;
 		}
+	}
+
+	// sopt (HLSL): 1.#INF, infinity as fxc and DXC read it
+	if (sopt_hlsl && mantissa == 1 && end[-1] == '.' && std::strncmp(end, "#INF", 4) == 0)
+	{
+		end += 4;
+		if (*end == 'F' || *end == 'f')
+			end++;
+		tok.id = tokenid::float_literal;
+		tok.literal_as_float = std::numeric_limits<float>::infinity();
+		tok.length = end - begin;
+		return;
 	}
 
 	// sopt (HLSL): 64-bit integer suffixes (1ull, 0ll, 5lu) on an integer that fits 32 bits

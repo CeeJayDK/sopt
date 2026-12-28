@@ -178,7 +178,7 @@ namespace reshadefx
 
 		// sopt: GLSL mode helpers (see sopt_glsl)
 		bool sopt_glsl_type(const std::string &name, type &type);
-		// HLSL typedef names (typedef float3 Color;), file scope
+		// HLSL typedef and enum names (typedef float3 Color;), plain and with their namespace (RayType::Enum)
 		std::unordered_map<std::string, type> _sopt_typedefs;
 		// HLSL 2021 structs with functions (WickedEngine's SH::L1): static members are globals in a namespace named
 		// after the struct; member functions are parsed once the outermost struct is complete, a method with an

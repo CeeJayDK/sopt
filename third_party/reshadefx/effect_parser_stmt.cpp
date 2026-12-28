@@ -102,7 +102,7 @@ bool reshadefx::parser::parse_top(bool &parse_success)
 		const std::string name = _token.literal_as_string;
 		if (peek('[') && (!parse_array_length(t) || !_sopt_decl_dims.empty()))
 			return false; // shortcut: one dimension only (typedef float4 Mat44[4];)
-		_sopt_typedefs[name] = t;
+		_sopt_typedefs[name] = _sopt_typedefs[current_scope().name.substr(2) + name] = t;
 		return expect(';');
 	}
 
@@ -2472,8 +2472,9 @@ bool reshadefx::parser::parse_variable(type type, std::string name, bool global)
 					_sopt_named.emplace_back(_lexer->input_string().substr(sopt_begin, _token.offset + _token.length - sopt_begin), sopt_location);
 				}
 				// sopt: a GLSL global array initialized at run time (FFmpeg v360: ivec2 in_img_size[4] = { ivec2(in_w, in_h), ... }):
-				// declared as an uninitialized static, as GLSL inputs are (its reads are region inputs)
-				else if (sopt_glsl && type.has(type::q_static) && !type.has(type::q_const))
+				// declared as an uninitialized static, as GLSL inputs are (its reads are region inputs). HLSL too (reads: no region): a static
+				// computed from another one that is not const (Microsoft's nBodyGravityCS)
+				else if ((sopt_glsl || sopt_hlsl) && type.has(type::q_static) && !type.has(type::q_const))
 				{
 					if (type.is_unbounded_array() && initializer.type.is_array())
 						type.array_length = initializer.type.array_length;
@@ -3993,7 +3994,7 @@ bool reshadefx::parser::sopt_enum_declaration()
 	if (scoped && !name.empty())
 		text = "namespace " + name + " { " + text + "}";
 	if (!name.empty())
-		_sopt_typedefs[name] = t;
+		_sopt_typedefs[name] = _sopt_typedefs[current_scope().name.substr(2) + name] = t;
 	return text.empty() || sopt_parse_text(text, loc, nullptr);
 }
 
@@ -4396,6 +4397,11 @@ static const char *const sopt_stage_calls[] = { "DispatchMesh", "SetMeshOutputCo
 	"IgnoreHit", "TraceRay", "CallShader", "RayQuery.TraceRayInline", "RayQuery.Abort",
 	"RayQuery.CommitNonOpaqueTriangleHit", "RayQuery.CommitProceduralPrimitiveHit" };
 
+// sopt: the ray tracing transforms (true: float3x4, else float4x3), built from stand-in rows. Not in sopt_wave_ops: a
+// row has no text of its own in the shader, so what reads one is no region; a variable holding the matrix is an input.
+static const std::pair<const char *, bool> sopt_ray_matrices[] = { { "ObjectToWorld3x4", true }, { "WorldToObject3x4", true },
+	{ "ObjectToWorld4x3", false }, { "WorldToObject4x3", false }, { "ObjectToWorld", true }, { "WorldToObject", true } };
+
 const char *sopt_wave_op_name(const std::string &name)
 {
 	for (const auto &w : sopt_wave_ops)
@@ -4414,6 +4420,9 @@ bool reshadefx::parser::sopt_hlsl_intrinsic_name(const std::string &name)
 			return true;
 	for (const char *const c : sopt_stage_calls)
 		if (name == c)
+			return true;
+	for (const auto &m : sopt_ray_matrices)
+		if (name == m.first)
 			return true;
 	return name.rfind("Interlocked", 0) == 0 || sopt_wave_op_name(name) != nullptr;
 }
@@ -4538,6 +4547,14 @@ bool reshadefx::parser::sopt_hlsl_intrinsic(const std::string &name, const locat
 			}
 			std::string text;
 			return standin(t, text) && sopt_parse_text(text, loc, &exp);
+		}
+	for (const auto &m : sopt_ray_matrices)
+		if (name == m.first)
+		{
+			std::string row;
+			if (!standin({ type::t_float, m.second ? 4u : 3u, 1 }, row))
+				return false;
+			return sopt_parse_text(m.second ? "float3x4(" + row + ", " + row + ", " + row + ")" : "float4x3(" + row + ", " + row + ", " + row + ", " + row + ")", loc, &exp);
 		}
 	return sopt_hlsl_interlocked(name, args, loc, exp);
 }
