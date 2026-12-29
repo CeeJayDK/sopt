@@ -18,6 +18,9 @@ docs/notes/history.md.
   them by themselves. SweetOpt knows that now.
 - **Safer suggestions:** every suggestion is now also tested with small numbers when an input can be very large, which
   catches mistakes that could slip through before.
+- **Shared files:** when several effects share a file, some changes to that file were decided by the first effect alone
+  and could be wrong for the others. Now every effect that uses the code has to agree.
+- **Better crash messages:** if SweetOpt crashes badly, it now still says what it was working on. It could freeze instead.
 
 ### GPU Blueprint
 - **OpBench:** a few new tests of fast ways to compute the sign of a number, so SweetOpt can tell on which cards each

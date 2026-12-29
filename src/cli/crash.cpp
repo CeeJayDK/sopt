@@ -1,5 +1,6 @@
 #include "cli/crash.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <csignal>
 #include <cstdio>
@@ -13,6 +14,12 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 namespace sopt::crash {
@@ -53,26 +60,63 @@ void setText(int slot, const char* s) {
   slots[slot].text[sizeof(slots[slot].text) - 1] = 0;
 }
 
+// The memory of the report itself: after a crash the heap may be broken or locked.
+char message[kSlots * 256 + 1024];
+size_t messageSize = 0;
+
+void append(const char* s) {
+  const size_t n = std::min(std::strlen(s), sizeof(message) - 1 - messageSize);
+  std::memcpy(message + messageSize, s, n);
+  messageSize += n;
+}
+
+void put(int fd, const char* s, size_t n) {
+#ifdef _WIN32
+  (void)!_write(fd, s, static_cast<unsigned>(n));
+#else
+  (void)!write(fd, s, n);
+#endif
+}
+
+int openReport() {
+#ifdef _WIN32
+  return _open(reportPath.c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_TEXT, _S_IREAD | _S_IWRITE);
+#else
+  return open(reportPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+#endif
+}
+
 void report(const char* reason) {
-  if (reporting.exchange(true))  // another thread is reporting: let it finish and end the process
-    for (;;) std::this_thread::sleep_for(std::chrono::seconds(1));
-  std::string r = "\nsopt-fx " SOPT_VERSION " stopped: ";
-  r += reason;
-  r += "\nWhat it was doing:\n";
+  thread_local bool mine = false;
+  if (reporting.exchange(true)) {
+    if (mine) std::_Exit(3);  // the report itself crashed: what it wrote so far is all there is
+    for (;;) std::this_thread::sleep_for(std::chrono::seconds(1));  // another thread reports and ends the process
+  }
+  mine = true;
+  append("\nsopt-fx " SOPT_VERSION " stopped: ");
+  append(reason);
+  append("\nWhat it was doing:\n");
   bool any = false;
   for (const Slot& s : slots)
-    if (s.used && s.text[0]) r += std::string("  ") + s.text + "\n", any = true;
-  if (!any) r += "  (starting up)\n";
-  std::fputs(r.c_str(), stderr);
-  std::error_code ec;
-  std::filesystem::create_directories(std::filesystem::path(reportPath).parent_path(), ec);
-  if (FILE* f = std::fopen(reportPath.c_str(), "w")) {
-    std::fprintf(f, "%s\nCommand: %s\n", r.c_str() + 1, commandLine.c_str());
-    std::fclose(f);
-    std::fprintf(stderr, "This was saved to %s: please send that file and your shader to\n"
-                         "https://github.com/CeeJayDK/sopt/issues\n", reportPath.c_str());
+    if (s.used && s.text[0]) append("  "), append(s.text), append("\n"), any = true;
+  if (!any) append("  (starting up)\n");
+  put(2, message, messageSize);
+  int fd = openReport();
+  if (fd < 0) {  // the output folder may not exist yet (this one does use the heap)
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(reportPath).parent_path(), ec);
+    fd = openReport();
   }
-  std::fflush(stderr);
+  if (fd < 0) return;
+  put(fd, message + 1, messageSize - 1);
+  put(fd, "\nCommand: ", 10);
+  put(fd, commandLine.c_str(), commandLine.size());
+  put(fd, "\n", 1);
+  messageSize = 0;
+  append("This was saved to ");
+  append(reportPath.c_str());
+  append(": please send that file and your shader to\nhttps://github.com/CeeJayDK/sopt/issues\n");
+  put(2, message, messageSize);
 }
 
 void onTerminate() {

@@ -1308,6 +1308,46 @@ TEST(fx_range_of_repeated_variable) {
   CHECK(f >= 0 && m->prog.inputs[f].lo > -600 && m->prog.inputs[f].hi < 600);
 }
 
+// A rewrite in a shared header must hold in every effect that uses the function: until 2026-12-29 the first effect's
+// ranges decided, and the second got unsigned math on negative numbers.
+TEST(fx_shared_header_rewrite) {
+  const fs::path dir = fs::temp_directory_path() / "sopt_shared_rewrite";
+  fs::create_directories(dir);
+  std::ofstream(dir / "wrap.fxh") << "int Wrap(int a, int b)\n{\n\treturn a % b;\n}\n";
+  auto write = [&](const char* name, const char* low, const char* call) {
+    std::ofstream(dir / name) << "#include \"wrap.fxh\"\n"
+        "uniform int k < ui_type = \"slider\"; ui_min = " << low << "; ui_max = 10; > = 3;\n"
+        "void VS(in uint id : SV_VertexID, out float4 pos : SV_Position, out float2 uv : TEXCOORD) {\n"
+        "\tuv.x = (id == 2) ? 2.0 : 0.0;\n\tuv.y = (id == 1) ? 2.0 : 0.0;\n"
+        "\tpos = float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);\n}\n"
+        "float4 PS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {\n"
+        "\tint x = int(uv.x * 100.0) + k;\n\treturn " << call << " * 0.1;\n}\n"
+        "technique T { pass { VertexShader = VS; PixelShader = PS; } }\n";
+  };
+  write("a.fx", "0", "Wrap(x, 7)");
+  write("a2.fx", "0", "Wrap(x, 5)");
+  write("b.fx", "-500", "Wrap(x, 7)");
+  write("c.fx", "-500", "x");  // includes the header, does not use the function
+  auto count = [&](std::initializer_list<const char*> names) {
+    std::vector<fx::EffectRewrites> all;
+    for (const char* n : names) {
+      std::string err;
+      auto e = fx::loadEffect(dir / n, fx::LoadOptions(), err);
+      CHECK(e != nullptr);
+      if (e) all.push_back({dir / n, fx::intDivRewrites(*e, fx::RegionOptions()), fx::usedFunctions(*e)});
+    }
+    std::vector<fs::path> of;
+    const size_t n = fx::sharedRewrites(all, of).size();
+    CHECK(of.size() == n);
+    return n;
+  };
+  CHECK(count({"a.fx"}) == 1);
+  CHECK(count({"a.fx", "a2.fx", "c.fx"}) == 1);
+  CHECK(count({"c.fx", "a.fx"}) == 1);
+  CHECK(count({"a.fx", "b.fx"}) == 0);
+  CHECK(count({"b.fx", "a.fx"}) == 0);
+}
+
 TEST(fx_int_to_uint_rewrite) {
   const fs::path file = fs::path(SOPT_TESTS_DIR) / "fx" / "sopt_intdiv.fx";
   fx::LoadOptions lo;

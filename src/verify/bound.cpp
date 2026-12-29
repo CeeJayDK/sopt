@@ -209,6 +209,7 @@ OpEval evalOp(Op op, const I* a, unsigned nargs) {
     case Op::Lerp: {  // x + z (y - x) = (1 - z) x + z y
       const I f1 = add(x, mul(z, sub(y, x))), f2 = add(mul(sub(pt(1.0), z), x), mul(z, y));
       r.v = {std::max(f1.lo, f2.lo), std::min(f1.hi, f2.hi)};
+      if (r.v.lo > r.v.hi) r.fail = true;
       r.d[0] = sub(pt(1.0), z);
       r.d[1] = z;
       r.d[2] = sub(y, x);
@@ -641,6 +642,10 @@ static BoundResult proveOne(const Program& prog, const Expr& cand, const BoundOp
           score[k] += (mag(gm) + hs) * (box.x[k].hi - box.x[k].lo);
         }
         d = {std::max(d.lo, d2.lo), std::min(d.hi, d2.hi)};
+      }
+      if (d.lo > d.hi) {  // enclosures that do not overlap: one is wrong, so this box proves nothing
+        pass = false;
+        continue;
       }
       const double diff = mag(d);
       // |f(c_f) - f(t_f)| <= |c_f - t_f| <= |c - t| + e_c + e_t with the peeled nodes'

@@ -1,7 +1,10 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <filesystem>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "fx/frontend.hpp"
@@ -58,6 +61,18 @@ std::vector<size_t> findWord(const std::string& s, const std::string& word, size
 // A qualified name (A::B::c) starting at p; returns its end.
 size_t nameEnd(const std::string& s, size_t p);
 }  // namespace source
+
+// One effect's rewrites, and the functions its passes reach as (file, name).
+struct EffectRewrites {
+  std::filesystem::path effect;
+  std::vector<SourceRewrite> found;
+  std::set<std::pair<std::string, std::string>> used;
+};
+std::set<std::pair<std::string, std::string>> usedFunctions(const Effect& fx);
+// The rewrites of all effects, each once, effectOf = the first effect it was found in. One in a shared header stays
+// only when every effect that uses its function found the same: the others may call it with other ranges, another
+// vertex shader or other pass states.
+std::vector<SourceRewrite> sharedRewrites(std::vector<EffectRewrites>& effects, std::vector<std::filesystem::path>& effectOf);
 
 // The switch of a rewrite: SOPT_<file stem>_<tag><line>.
 std::string rewriteSwitch(const SourceRewrite& r);

@@ -3533,3 +3533,20 @@ Two of Microsoft's samples, shaders swapped as DXIL, GPU timestamps around the d
   default) nothing. UHD 630, Medium: -0.6% of 7.6 ms, 68% of the frames, so uncertain. Control pair (same code twice): within 0.1%. The
   reciprocal alone: nothing, the driver does it. Picture at Extreme: 0 pixels differ. sopt does not see this one: it looks at one region at a time and does not
   move work out of loops.
+
+## Outside code review of c932c4b (2026-12-29)
+Each finding checked in the code or by a test before anything was changed.
+- Fixed: a source rewrite (int to uint, vertex shader, blend stage, zero guard) in a shared header was decided by the first effect that
+  includes it. Reproduced: a % b in a header, one effect with a >= 0, another down to -500: both got the uint form. sharedRewrites (classic.cpp)
+  keeps one only when every effect of the run that uses the function found the same edits (test fx_shared_header_rewrite).
+- Fixed: the crash report used the heap; with the heap unusable it crashed again and hung without a word (sopt-crash-test, run by ctest). It
+  is built in static memory now, written to the console first, and a crash inside it ends the process.
+- Fixed: --isa measured the rewrites of two effects with the same file name on the first one (a folder per effect now). An empty
+  intersection of V3's enclosures fails the box (never seen: 0 of about 776000 intersections). static_assert: at most 64 ops (63 now).
+- Not changed: Windows quote() (file names cannot hold a quote character), isin's slack (a missed peak costs less than its 1e-15 margin up to
+  |x| ~ 1e8), valueHash (only rejected candidates stop early, only accepted ones are compared), the 512-byte cache key (about 200 used), NaN in
+  min / max (don't-care), PNGs checked by signature only.
+Package run 52310424882 (9bef6b0, all 48 jobs) against 52204183135: 2365 common regions, 13 originals priced lower (all with a root); of the rest 13 better, 7
+worse. The small test points removed wrong forms: the vignette of CRT-NewPixie.fx:267 was listed as "bit-exact" and off by up to 0.6 where
+its product is between 0.2 and 2; Glitch.fx:70's noise by up to 1. The lost regions in lumenite_* and geometry-functions.fxh are the dropped "pixel
+position" guess for a float3 (2dc1434).

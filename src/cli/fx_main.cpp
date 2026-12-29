@@ -247,7 +247,6 @@ void measureRewrites(std::vector<fx::SourceRewrite>& rewrites, const std::vector
   std::string tmpErrors;
   std::error_code ec;
   fs::remove_all(tmp, ec);
-  fx::writeVariants({}, tmp, tmpErrors, rewrites);
   // Pixel / compute shader ISA of src with defines (RGA), summed: cost, scratch, max VGPRs.
   struct Isa {
     int cost = -1, scratch = -1, vgprs = -1, vmem = -1;
@@ -284,12 +283,21 @@ void measureRewrites(std::vector<fx::SourceRewrite>& rewrites, const std::vector
   std::vector<std::string> incs(rewrites.size());
   std::map<std::string, size_t> effectIndex;  // src -> index into befores
   std::vector<std::pair<fs::path, std::string>> effects;
+  std::map<fs::path, fs::path> dirs;  // a folder per effect: two packs can each have a Bloom.fx
   for (size_t k = 0; k < rewrites.size(); ++k) {
     const fs::path& eff = rewriteEffects[k];
-    srcs[k] = tmp / eff.filename();
+    const auto [dir, fresh] = dirs.emplace(eff, tmp / std::to_string(dirs.size()));
+    if (fresh) {
+      std::vector<fx::SourceRewrite> own;
+      for (size_t j = 0; j < rewrites.size(); ++j)
+        if (rewriteEffects[j] == eff) own.push_back(rewrites[j]);
+      fx::writeVariants({}, dir->second, tmpErrors, own);
+    }
+    srcs[k] = dir->second / eff.filename();
+    ec.clear();
     if (!fs::exists(srcs[k], ec)) fs::copy_file(eff, srcs[k], fs::copy_options::overwrite_existing, ec);
     if (ec) srcs[k] = eff;
-    incs[k] = " -I " + quote(tmp.string()) + " -I " + quote(eff.parent_path().string());
+    incs[k] = " -I " + quote(dir->second.string()) + " -I " + quote(eff.parent_path().string());
     for (const auto& d : loadFor(eff).includePaths) incs[k] += " -I " + quote(d.string());
     if (effectIndex.emplace(srcs[k].string(), effects.size()).second) effects.emplace_back(srcs[k], incs[k]);
   }
@@ -762,7 +770,7 @@ int main(int argc, char** argv) {
     settingConfigs.clear();
     rewrites.clear();
     rewriteEffects.clear();
-    std::set<std::pair<std::string, std::string>> rewriteSeen;  // (file, switch tag + line)
+    std::vector<fx::EffectRewrites> effectRewrites;
     resourceKeys.clear();
     std::map<std::tuple<std::string, uint32_t, size_t>, size_t> seen;  // -> index in results
     std::set<size_t> differ;  // statements of a shared header that two effects read differently
@@ -803,12 +811,8 @@ int main(int argc, char** argv) {
       auto fx2 = load.hlsl || load.glsl ? nullptr : fx::loadEffect(p, alt, altErr);
       info.effects.push_back(p.string());
       effectFiles.emplace_back(p, fx->sourceFiles);
-      if (classic && !load.hlsl && !load.glsl)
-        for (auto& rw : fx::tableRewrites(*fx))
-          if (rewriteSeen.insert({rw.file, rw.tag + std::to_string(rw.line)}).second) {  // a header shared by several effects
-            rewriteEffects.push_back(p);
-            rewrites.push_back(std::move(rw));
-          }
+      std::vector<fx::SourceRewrite> own;
+      if (classic && !load.hlsl && !load.glsl) own = fx::tableRewrites(*fx);
       if (fx->hlsl)
         for (const auto& t : fx::unrangedTextures(*fx))
           resourceKeys[fx::textureFactKey(*fx, t)] = fx->hlslBuffers.count(t) ? "buffer read" : "texture read";
@@ -883,20 +887,17 @@ int main(int argc, char** argv) {
         rr.region = std::move(r);
         results.push_back(std::move(rr));
       }
-      std::vector<fx::SourceRewrite> more;
-      if (hoist) more = fx::hoistRewrites(*fx, effectRegions, *opt.search.model);
+      if (hoist)
+        for (auto& rw : fx::hoistRewrites(*fx, effectRegions, *opt.search.model)) own.push_back(std::move(rw));
       if (blendStage)
-        for (auto& rw : fx::blendRewrites(*fx, ropt, opt.seed)) more.push_back(std::move(rw));
+        for (auto& rw : fx::blendRewrites(*fx, ropt, opt.seed)) own.push_back(std::move(rw));
       if (zeroGuard)
-        for (auto& rw : fx::zeroGuardRewrites(*fx, ropt, opt.seed)) more.push_back(std::move(rw));
+        for (auto& rw : fx::zeroGuardRewrites(*fx, ropt, opt.seed)) own.push_back(std::move(rw));
       if (classic && !fx->hlsl && !fx->glsl)
-        for (auto& rw : fx::intDivRewrites(*fx, ropt)) more.push_back(std::move(rw));
-      for (auto& rw : more)
-        if (rewriteSeen.insert({rw.file, rw.tag + std::to_string(rw.line)}).second) {
-          rewriteEffects.push_back(p);
-          rewrites.push_back(std::move(rw));
-        }
+        for (auto& rw : fx::intDivRewrites(*fx, ropt)) own.push_back(std::move(rw));
+      effectRewrites.push_back({p, std::move(own), fx::usedFunctions(*fx)});
     }
+    rewrites = fx::sharedRewrites(effectRewrites, rewriteEffects);
     for (auto it = differ.rbegin(); it != differ.rend(); ++it) results.erase(results.begin() + *it);
     if (!regionFilter.empty())
       results.erase(std::remove_if(results.begin(), results.end(),

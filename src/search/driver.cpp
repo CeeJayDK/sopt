@@ -440,6 +440,7 @@ RunResult optimize(const Program& progIn, const Options& opt) {
         ++res.rejectedStage2;
         addCex(m.looseFailPoint);
       } else {
+        static_assert(static_cast<unsigned>(Op::Count) <= 64);  // one bit each
         uint64_t ops = 0;
         for (const auto& n : c.expr.nodes) ops |= uint64_t{1} << static_cast<unsigned>(n.op);
         const uint64_t key = m.valueHash ^ (ops * 0x9E3779B97F4A7C15ull);

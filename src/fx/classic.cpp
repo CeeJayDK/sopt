@@ -538,7 +538,6 @@ std::vector<SourceRewrite> intDivRewrites(const Effect& fx, const RegionOptions&
     const auto& [file, line] = where;
     const bool mixed = std::any_of(divisions.begin(), divisions.end(), [](const IntDivision& d) { return d.isFloat; });
     const unsigned rows = divisions[0].rows;
-    // shortcut: decided in the first effect that includes a header; a header's ranges could differ per effect, none seen.
     if (!mixed && (rows == 0 || !std::all_of(divisions.begin(), divisions.end(), [&](const IntDivision& d) {
           return d.isSigned && d.proven && !d.compileTime && d.rows == rows && d.leftRows == divisions[0].leftRows &&
                  d.rightRows == divisions[0].rightRows;
@@ -576,6 +575,49 @@ std::vector<SourceRewrite> intDivRewrites(const Effect& fx, const RegionOptions&
     rw.edits.push_back({line, line, {text}, " && __RENDERER__ >= 0xa000"});
     out.push_back(std::move(rw));
   }
+  return out;
+}
+
+std::set<std::pair<std::string, std::string>> usedFunctions(const Effect& fx) {
+  std::set<std::pair<std::string, std::string>> used;
+  if (!fx.cg) return used;
+  std::set<std::string> names;  // unique names (overloads share them)
+  std::vector<std::string> todo;
+  for (const auto& [name, type] : fx.cg->entryPoints) todo.push_back(name);
+  while (!todo.empty()) {
+    const std::string name = todo.back();
+    todo.pop_back();
+    if (!names.insert(name).second) continue;
+    for (const auto& f : fx.cg->functions)
+      if (f->uniqueName == name) {
+        used.emplace(f->loc.source, f->name);
+        todo.insert(todo.end(), f->calls.begin(), f->calls.end());
+      }
+  }
+  return used;
+}
+
+std::vector<SourceRewrite> sharedRewrites(std::vector<EffectRewrites>& effects, std::vector<std::filesystem::path>& effectOf) {
+  auto sameEdits = [](const SourceRewrite& a, const SourceRewrite& b) {
+    return std::equal(a.edits.begin(), a.edits.end(), b.edits.begin(), b.edits.end(), [](const LineEdit& x, const LineEdit& y) {
+      return x.first == y.first && x.last == y.last && x.lines == y.lines && x.extra == y.extra;
+    });
+  };
+  auto holdsIn = [&](const SourceRewrite& rw, const EffectRewrites& e) {
+    if (!e.used.count({rw.file, rw.function})) return true;
+    return std::any_of(e.found.begin(), e.found.end(), [&](const SourceRewrite& o) {
+      return o.file == rw.file && o.tag == rw.tag && o.line == rw.line && sameEdits(o, rw);
+    });
+  };
+  std::vector<SourceRewrite> out;
+  std::set<std::pair<std::string, std::string>> seen;  // (file, switch tag + line)
+  for (const EffectRewrites& e : effects)
+    for (const SourceRewrite& rw : e.found) {
+      if (!seen.insert({rw.file, rw.tag + std::to_string(rw.line)}).second) continue;
+      if (!std::all_of(effects.begin(), effects.end(), [&](const EffectRewrites& o) { return holdsIn(rw, o); })) continue;
+      effectOf.push_back(e.effect);
+      out.push_back(rw);
+    }
   return out;
 }
 

@@ -244,6 +244,13 @@ if(SOPT_BUILD_TESTS)
     SOPT_LIBRARY_FILE="${CMAKE_CURRENT_SOURCE_DIR}/library/rewrites.txt")
   sopt_fp_flags(sopt-tests)
   add_test(NAME sopt-tests COMMAND sopt-tests)
+  add_executable(sopt-crash-test tests/test_crash.cpp src/cli/crash.cpp)
+  target_include_directories(sopt-crash-test PRIVATE src)
+  target_compile_features(sopt-crash-test PRIVATE cxx_std_20)
+  target_compile_definitions(sopt-crash-test PRIVATE SOPT_VERSION="${PROJECT_VERSION}")
+  add_test(NAME sopt-crash-test COMMAND sopt-crash-test)
+  set_tests_properties(sopt-crash-test PROPERTIES TIMEOUT 20
+    PASS_REGULAR_EXPRESSION "invalid memory access.*reading a file with a name")
   # Integer dither decoders (sopt searches float math only).
   add_executable(sopt-bitsearch tools/bitsearch/bitsearch.cpp)
   target_compile_features(sopt-bitsearch PRIVATE cxx_std_17)
